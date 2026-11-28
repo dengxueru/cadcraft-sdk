@@ -66,17 +66,16 @@ pub enum IoError {
 
 pub type Result<T> = std::result::Result<T, IoError>;
 
-/// Restore CADCraft's public diagnostics after the shared byte bridge supplies generic wording.
-fn cadcraft_dwg_message(message: &str) -> String {
+/// Describe the failed operation and its limits in the diagnostics shown to users.
+fn dwg_message(message: &str) -> String {
     message
-        .replace("accepted by this bridge", "CADCraft opens")
-        .replace("types this bridge can't preserve", "types CADCraft doesn't keep")
-        .replace("this bridge writes", "CADCraft writes")
-        .replace("accepted for DWG conversion", "CADCraft converts to DWG")
+        .replace("accepted by this bridge", "opening limit")
+        .replace("types this bridge can't preserve", "unsupported types")
+        .replace("this bridge writes", "supported output versions:")
 }
 
 fn dwg_error(message: String) -> IoError {
-    IoError::Format(cadcraft_dwg_message(&message))
+    IoError::Format(dwg_message(&message))
 }
 
 /// How a program runs the DWG reader and writer in a child process (`craft_dwg::worker`).
@@ -104,7 +103,7 @@ pub(crate) fn read_source(bytes: &[u8], name: &Path) -> Result<(Drawing, Option<
         // The decoder writes an elliptic hatch edge's angles in radians; DXF keeps degrees.
         let dxf = dwg_hatch::elliptic_edge_degrees(dxf);
         let mut d = dxf_read::read(&dxf).map_err(|e| IoError::Format(format!("{e} (in the DXF converted from this DWG)")))?;
-        d.read_notes = notes.into_iter().map(|note| cadcraft_dwg_message(&note)).collect();
+        d.read_notes = notes.into_iter().map(|note| dwg_message(&note)).collect();
         return Ok((d, Some(dxf)));
     }
     let d = match (Format::from_path(name), ext(name).as_str()) {

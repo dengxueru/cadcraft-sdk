@@ -304,7 +304,7 @@ pub const MODELING: &[(&str, &[Tool], &[Tool])] = &[
         &[(Icon::Spline, "sweep", "Sweep"), (Icon::Offset, "loft", "Loft")],
     ),
     ("Boolean", &[(Icon::Join, "union", "Union"), (Icon::Trim, "subtract", "Subtract"), (Icon::Region, "intersect", "Intersect")], &[]),
-    ("View", &[(Icon::Orbit, "3dorbit", "Orbit"), (Icon::ZoomExtents, "zoom.extents", "Zoom Extents")], &[]),
+    ("View", &[(Icon::ZoomExtents, "zoom.extents", "Zoom Extents")], &[]),
 ];
 
 fn section_header(ui: &mut egui::Ui, title: &str) -> Rect {

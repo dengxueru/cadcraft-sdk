@@ -24,13 +24,8 @@ const TOOLBAR: &[&[(Icon, &str, &str, Option<&str>)]] = &[
         (Icon::PageSetup, "pagesetup", "Page Setup Manager", None),
         (Icon::Preview, "preview", "Plot Preview", None),
     ],
-    &[
-        (Icon::Import, "import", "Import", None),
-        (Icon::Export, "export", "Export", None),
-        (Icon::Attach, "attach", "Attach", None),
-        (Icon::Share, "share", "Share", None),
-    ],
-    &[(Icon::ZoomWindow, "zoom.window", "Zoom Window", None), (Icon::Pan, "pan", "Pan", None), (Icon::Orbit, "3dorbit", "Orbit", None)],
+    &[(Icon::Import, "import", "Import", None), (Icon::Export, "export", "Export", None), (Icon::Attach, "attach", "Attach", None)],
+    &[(Icon::ZoomWindow, "zoom.window", "Zoom Window", None), (Icon::Pan, "pan", "Pan", None)],
     &[
         (Icon::ZoomExtents, "zoom.extents", "Zoom Extents", None),
         (Icon::Properties, "ui.toggle.palettes", "Properties", None),
@@ -525,16 +520,9 @@ pub fn start_page(app: &mut CadApp, ui: &mut egui::Ui) {
     p.rect_filled(left, 0.0, t.chrome_dark);
     p.rect_filled(Rect::from_min_max(pos2(left.right(), r.top()), r.max), 0.0, t.chrome);
     p.text(pos2(left.left() + 34.0, left.top() + 70.0), egui::Align2::LEFT_CENTER, crate::tl!("Start"), egui::FontId::proportional(28.0), t.text);
-    p.text(
-        pos2(left.left() + 34.0, left.top() + 98.0),
-        egui::Align2::LEFT_CENTER,
-        crate::tf!("Version {version}", version = env!("CARGO_PKG_VERSION")),
-        crate::theme::small(),
-        t.text_faint,
-    );
-    let mut y = left.top() + 140.0;
+    let mut y = left.top() + 110.0;
     let mut action = None;
-    for (label, cmd) in [("Open...", "open"), ("New", "new"), ("New (metric)", "new.metric"), ("Open sample drawing", "sample")] {
+    for (label, cmd) in [("Open...", "open"), ("New", "new"), ("New (metric)", "new.metric")] {
         let br = Rect::from_min_size(pos2(left.left() + 34.0, y), vec2(220.0, 34.0));
         let resp = ui.interact(br, ui.scope_id().with(("start", cmd)), Sense::click());
         p.rect_stroke(br, 2.0, Stroke::new(1.0, if resp.hovered() { t.text } else { t.text_dim }), egui::StrokeKind::Inside);
@@ -590,9 +578,6 @@ pub fn start_page(app: &mut CadApp, ui: &mut egui::Ui) {
         Some("new.metric") => {
             let _ = app.run("new", json!({ "metric": true }));
             app.ui.start_tab = false;
-        }
-        Some("sample") => {
-            app.start("ui.sample");
         }
         _ => {}
     }

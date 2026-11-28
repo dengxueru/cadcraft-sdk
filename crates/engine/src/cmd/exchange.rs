@@ -1,7 +1,6 @@
 //! Moving drawings in and out: EXPORT (DXF, DWG, SVG, PNG or PDF), IMPORT (the objects of another
 //! DXF/DWG file or a PDF page), PREVIEW (a picture of the plot) and PUBLISH (plot several sheets at once).
-//! ATTACH, SHARE and 3DORBIT are registered so the tool bar and command line say they are not
-//! available yet.
+//! ATTACH supports raster images. SHARE and 3DORBIT report their availability at the command line.
 //!
 //! Files go through the host's io hooks ([`super::file::io`]) like OPEN and SAVEAS, so the engine
 //! stays I/O-agnostic; the JSON forms never open dialogs (the UI asks for files when these

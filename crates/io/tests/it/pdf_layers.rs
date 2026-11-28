@@ -184,7 +184,8 @@ fn several_sheets_in_one_file_with_page_labels() {
     assert_eq!(doc2.labels, ["Layout1", "Model"]);
     // Title: the first page's label unless given.
     assert_eq!(doc2.title.as_deref(), Some("Layout1"));
-    assert_eq!((doc2.creator.as_deref(), doc2.producer.as_deref()), (Some("CADCraft"), Some("CADCraft")));
+    assert!(doc2.creator.as_deref().is_none_or(str::is_empty));
+    assert!(doc2.producer.as_deref().is_none_or(str::is_empty));
 }
 
 #[test]

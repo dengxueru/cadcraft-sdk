@@ -1715,22 +1715,22 @@ fn oversized_dwg_and_dxf_are_rejected_early() {
 }
 
 #[test]
-fn shared_dwg_diagnostics_keep_cadcraft_vocabulary() {
+fn shared_dwg_diagnostics_keep_the_operation_and_limit() {
     assert_eq!(
-        cadcraft_dwg_message("DWG: the file is 0.1 MB, larger than the 0.1 MB accepted by this bridge"),
-        "DWG: the file is 0.1 MB, larger than the 0.1 MB CADCraft opens"
+        dwg_message("DWG: the file is 0.1 MB, larger than the 0.1 MB accepted by this bridge"),
+        "DWG: the file is 0.1 MB, larger than the 0.1 MB opening limit"
     );
     assert_eq!(
-        cadcraft_dwg_message("DWG: 2 objects of types this bridge can't preserve were left out (FOO × 2)"),
-        "DWG: 2 objects of types CADCraft doesn't keep were left out (FOO × 2)"
+        dwg_message("DWG: 2 objects of types this bridge can't preserve were left out (FOO × 2)"),
+        "DWG: 2 objects of unsupported types were left out (FOO × 2)"
     );
     assert_eq!(
-        cadcraft_dwg_message("DWG version `AC1015` can't be written (this bridge writes AC1018+)"),
-        "DWG version `AC1015` can't be written (CADCraft writes AC1018+)"
+        dwg_message("DWG version `AC1015` can't be written (this bridge writes AC1018+)"),
+        "DWG version `AC1015` can't be written (supported output versions: AC1018+)"
     );
     assert_eq!(
-        cadcraft_dwg_message("DXF: the input is 1024 MB, larger than the 1024 MB accepted for DWG conversion"),
-        "DXF: the input is 1024 MB, larger than the 1024 MB CADCraft converts to DWG"
+        dwg_message("DXF: the input is 1024 MB, larger than the 1024 MB accepted for DWG conversion"),
+        "DXF: the input is 1024 MB, larger than the 1024 MB accepted for DWG conversion"
     );
 }
 
