@@ -1463,27 +1463,27 @@ mod tests {
     #[test]
     fn theme_choice_persists_and_drives_tokens() {
         let mut a = app();
-        assert_eq!(a.ui.theme, ThemePref::Dark, "default keeps today's look");
+        assert_eq!(a.ui.theme, ThemePref::Light);
         assert!(a.run("ui.theme", json!({ "theme": "Purple" })).is_err());
-        assert_eq!(a.run("ui.theme", json!({ "theme": "light" })).ok(), Some(json!({ "theme": "light", "shown": "light" })));
+        assert_eq!(a.run("ui.theme", json!({ "theme": "dark" })).ok(), Some(json!({ "theme": "dark", "shown": "dark" })));
         // Saved and restored by the host.
         let mut b = app();
         b.load_prefs(&a.prefs_json());
-        assert_eq!(b.ui.theme, ThemePref::Light);
+        assert_eq!(b.ui.theme, ThemePref::Dark);
         b.load_prefs("not json");
         b.load_prefs(r#"{"theme": "sepia"}"#);
-        assert_eq!(b.ui.theme, ThemePref::Light, "bad prefs are ignored");
+        assert_eq!(b.ui.theme, ThemePref::Dark, "bad prefs are ignored");
         // A fixed choice ignores the OS; the tokens and egui follow the choice.
         let ctx = egui::Context::default();
         crate::framework::install_headless(&ctx);
-        frame(&mut b, &ctx, Some(egui::Theme::Dark));
-        assert_eq!(Tokens::get(), Tokens::LIGHT);
-        assert_eq!(ctx.theme(), egui::Theme::Light);
-        // The menu items reach the same setting; so does `ui.set` (the UiState JSON).
-        b.start("ui.theme.dark");
         frame(&mut b, &ctx, Some(egui::Theme::Light));
         assert_eq!(Tokens::get(), Tokens::DARK);
         assert_eq!(ctx.theme(), egui::Theme::Dark);
+        // The menu items reach the same setting; so does `ui.set` (the UiState JSON).
+        b.start("ui.theme.light");
+        frame(&mut b, &ctx, Some(egui::Theme::Dark));
+        assert_eq!(Tokens::get(), Tokens::LIGHT);
+        assert_eq!(ctx.theme(), egui::Theme::Light);
         let ui: UiState = serde_json::from_value(json!({ "theme": "system" })).unwrap_or_default();
         assert_eq!(ui.theme, ThemePref::System);
     }

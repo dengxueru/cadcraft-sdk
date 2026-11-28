@@ -171,6 +171,11 @@ const { data } = await cadcraft.screenshot();            // the canvas as PNG (b
 
 The API is there in every mode, with or without a host. Opening a drawing, handing a saved or exported file to the page, the file name and the unsaved flag stay with the host messages above.
 
+Without saved preferences, CADCraft starts with the light theme and a white model space and layout
+paper. The theme supplies the default model-space background. Set `modelBackground`,
+`paperBackground` or `selectionColor` with `cadcraft.execute("options", { ... })` to override
+those colours. Pass `null` for a colour to restore its default.
+
 ## Renderer selection and fallback flags
 
 CADCraft renders with wgpu. It uses **WebGPU** when the browser has it and falls back to

@@ -116,11 +116,13 @@ fn cursor_strokes(shape: &Shape, at: Pos2, arms: &mut Vec<Stroke>, boxes: &mut V
 fn model_cursor_keeps_following_live_background_preferences() {
     let mut c = Canvas::new(false);
     let at = c.screen(Vec2::new(100.0, 100.0));
-    c.assert_ink(at, LIGHT_INK, "default model");
+    c.assert_ink(at, LIGHT_INK, "default model with dark interface");
     c.app.run("options", json!({"modelBackground": "#ffffff"})).unwrap();
     c.assert_ink(at, DARK_INK, "white model");
-    c.app.run("options", json!({"modelBackground": null, "theme": "light"})).unwrap();
-    c.assert_ink(at, LIGHT_INK, "reset model with light interface");
+    c.app.run("options", json!({"modelBackground": null})).unwrap();
+    c.assert_ink(at, LIGHT_INK, "reset model with dark interface");
+    c.app.run("options", json!({"theme": "light"})).unwrap();
+    c.assert_ink(at, DARK_INK, "default model with light interface");
 }
 
 #[test]

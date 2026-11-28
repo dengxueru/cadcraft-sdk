@@ -179,12 +179,13 @@ fn display(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
         scale_combo.response.labelled_by(scale_caption.id);
         ui.end_row();
 
+        let defaults = Tokens::of(crate::theme::active());
         let background_caption = ui.label(crate::tl!("Model background"));
-        color_row(ui, app.options.model_background, Tokens::DARK.canvas, "modelBackground", changes, background_caption.id);
+        color_row(ui, app.options.model_background, defaults.canvas, "modelBackground", changes, background_caption.id);
         ui.end_row();
 
         let paper_caption = ui.label(crate::tl!("Layout paper"));
-        color_row(ui, app.options.paper_background, Tokens::DARK.paper, "paperBackground", changes, paper_caption.id);
+        color_row(ui, app.options.paper_background, defaults.paper, "paperBackground", changes, paper_caption.id);
         ui.end_row();
 
         let crosshair_caption = ui.label(crate::tl!("Crosshair size"));

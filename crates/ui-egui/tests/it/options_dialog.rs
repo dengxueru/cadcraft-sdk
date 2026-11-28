@@ -70,10 +70,10 @@ fn json_form_sets_interface_and_engine_preferences_all_or_nothing() {
     let r = a
         .run(
             "options",
-            json!({"theme": "light", "modelBackground": "#FFFFFF", "snapMarkerSize": 15, "systemCursor": true, "GRIPSIZE": 8, "PICKADD": 0}),
+            json!({"theme": "dark", "modelBackground": "#FFFFFF", "snapMarkerSize": 15, "systemCursor": true, "GRIPSIZE": 8, "PICKADD": 0}),
         )
         .unwrap();
-    assert_eq!(r["theme"], "light");
+    assert_eq!(r["theme"], "dark");
     assert_eq!(r["modelBackground"], "#ffffff");
     assert_eq!(r["snapMarkerSize"], json!(15.0));
     assert_eq!(r["GRIPSIZE"], json!(8.0));
@@ -101,7 +101,7 @@ fn json_form_sets_interface_and_engine_preferences_all_or_nothing() {
     a.run("options", json!({"modelBackground": null, "interfaceLanguage": "uk"})).unwrap();
     assert_eq!(a.options.model_background, None);
     let r = a.run("options", json!({"reset": true})).unwrap();
-    assert_eq!((r["theme"].clone(), r["GRIPSIZE"].clone(), r["snapMarkerSize"].clone()), (json!("dark"), json!(5.0), json!(11.0)));
+    assert_eq!((r["theme"].clone(), r["GRIPSIZE"].clone(), r["snapMarkerSize"].clone()), (json!("light"), json!(5.0), json!(11.0)));
     assert_eq!(r["interfaceLanguage"], "uk");
 }
 
@@ -156,6 +156,13 @@ fn model_background_reaches_the_drawing_area_tokens() {
         out.textures_delta.clear();
     };
     frame(&mut a);
+    assert_eq!(a.shown_theme(), egui::Theme::Light);
+    let defaults = Tokens::get();
+    assert_eq!(defaults.canvas, Color32::WHITE);
+    assert_eq!(defaults.paper, Color32::WHITE);
+
+    a.run("ui.theme", json!({"theme": "dark"})).unwrap();
+    frame(&mut a);
     assert_eq!(Tokens::get().canvas, Tokens::DARK.canvas);
     a.run("options", json!({"modelBackground": "#ffffff", "paperBackground": "#202020"})).unwrap();
     frame(&mut a);
@@ -167,7 +174,7 @@ fn model_background_reaches_the_drawing_area_tokens() {
     assert_eq!(t.chrome, Tokens::DARK.chrome, "the interface keeps its theme");
     a.run("options", json!({"reset": true})).unwrap();
     frame(&mut a);
-    assert_eq!(Tokens::get(), Tokens::DARK);
+    assert_eq!(Tokens::get(), defaults);
 }
 
 #[test]

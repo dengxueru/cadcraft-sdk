@@ -1,11 +1,9 @@
 //! Design tokens. Colours were measured from the reference look (dark slate chrome, near-black
 //! navy model space) and are CADCraft's own values; every widget reads them from here.
 //!
-//! Two palettes: [`Tokens::DARK`] (the original look) and [`Tokens::LIGHT`]. The interface theme
-//! changes the chrome (title and tool bar, menus, palettes, tabs, command line, status bar,
-//! dialogs); the drawing area keeps its model-space colours in both, as drawing colours are not
-//! part of the interface theme. [`Tokens::get`] returns the palette of the theme in use, which
-//! [`CadApp::logic`](crate::CadApp::logic) resolves once per frame from the user's [`ThemePref`].
+//! [`Tokens::LIGHT`] and [`Tokens::DARK`] supply the interface colours and drawing-area defaults.
+//! [`Tokens::get`] combines the theme chosen by [`CadApp::logic`](crate::CadApp::logic) with the
+//! user's drawing-area preferences.
 
 use std::cell::Cell;
 
@@ -18,9 +16,9 @@ use serde::{Deserialize, Serialize};
 pub enum ThemePref {
     /// Follow the operating system's light/dark appearance, live.
     System,
-    Light,
-    /// The default: CADCraft's original look.
+    /// The default, with a white model-space background.
     #[default]
+    Light,
     Dark,
 }
 
@@ -54,7 +52,7 @@ impl ThemePref {
 
 thread_local! {
     /// The theme in use on the UI thread (set by [`set_active`] each frame).
-    static ACTIVE: Cell<Theme> = const { Cell::new(Theme::Dark) };
+    static ACTIVE: Cell<Theme> = const { Cell::new(Theme::Light) };
 }
 
 /// The theme [`Tokens::get`] returns colours for.
@@ -174,8 +172,7 @@ impl Tokens {
         paper: Color32::WHITE,
     };
 
-    /// Light grey chrome with dark text. The drawing-area colours (canvas, grid, axes, selection,
-    /// grips, snap markers, selection windows) are the same as [`Tokens::DARK`]'s.
+    /// Light grey chrome and a white model space with darker drafting guides and highlights.
     pub const LIGHT: Tokens = Tokens {
         chrome: Color32::from_rgb(0xe4, 0xe7, 0xeb),
         chrome_dark: Color32::from_rgb(0xd5, 0xd9, 0xdf),
@@ -184,6 +181,11 @@ impl Tokens {
         control: Color32::from_rgb(0xdc, 0xe0, 0xe6),
         control_hover: Color32::from_rgb(0xcb, 0xd2, 0xdc),
         border: Color32::from_rgb(0xb3, 0xba, 0xc4),
+        canvas: Color32::WHITE,
+        grid_minor: Color32::from_gray(0xf2),
+        grid_major: Color32::from_gray(0xe3),
+        axis_x: Color32::from_rgb(0xbb, 0x70, 0x70),
+        axis_y: Color32::from_rgb(0x58, 0x86, 0x54),
         text: Color32::from_rgb(0x1d, 0x23, 0x2b),
         text_dim: Color32::from_rgb(0x47, 0x50, 0x5c),
         text_faint: Color32::from_rgb(0x62, 0x6a, 0x76),
@@ -191,10 +193,20 @@ impl Tokens {
         icon_accent: Color32::from_rgb(0x1b, 0x6f, 0xd6),
         icon_point: Color32::from_rgb(0xd3, 0x5a, 0x1c),
         accent: Color32::from_rgb(0x2f, 0x7c, 0xf6),
+        selection: Color32::from_rgb(0x2b, 0x6b, 0xea),
+        hover: Color32::from_rgb(0x49, 0x7b, 0xc7),
+        grip_dyn: Color32::from_rgb(0x12, 0x80, 0xa5),
+        snap: Color32::from_rgb(0x16, 0x86, 0x46),
+        compare_this: Color32::from_rgb(0x16, 0x86, 0x46),
+        compare_other: Color32::from_rgb(0xc1, 0x4c, 0x4c),
+        compare_area: Color32::from_rgb(0xa8, 0x71, 0x16),
+        window_stroke: Color32::from_rgb(0x40, 0x7a, 0xca),
+        crossing_stroke: Color32::from_rgb(0x40, 0x84, 0x40),
         cmd_bg: Color32::from_rgba_unmultiplied_const(0xf9, 0xfa, 0xfb, 0xf0),
         toggle_on: Color32::from_rgb(0x2f, 0x7c, 0xf6),
         field: Color32::from_rgb(0xff, 0xff, 0xff),
         select_bg: Color32::from_rgb(0xb6, 0xd3, 0xfb),
+        canvas_ink: Color32::from_rgb(0x47, 0x50, 0x5c),
         cmd_history: Color32::from_rgba_unmultiplied_const(0xf0, 0xf2, 0xf5, 0xdc),
         cmd_border: Color32::from_rgb(0xa9, 0xb0, 0xba),
         cmd_keyword: Color32::from_rgb(0x15, 0x59, 0xc0),
@@ -202,6 +214,7 @@ impl Tokens {
         list_bg: Color32::from_rgb(0xfb, 0xfc, 0xfd),
         list_row: Color32::from_rgb(0xe3, 0xe8, 0xef),
         warn: Color32::from_rgb(0x8a, 0x53, 0x00),
+        crosshair: Color32::from_gray(0x20),
         ..Tokens::DARK
     };
 
@@ -229,7 +242,7 @@ impl Tokens {
             grid_major: mix(bg, ink, 0.11),
             axis_x: mix(bg, Color32::from_rgb(0xd0, 0x30, 0x30), 0.3),
             axis_y: mix(bg, Color32::from_rgb(0x30, 0xb0, 0x40), 0.3),
-            canvas_ink: if light { Color32::from_rgb(0x47, 0x50, 0x5c) } else { Tokens::DARK.canvas_ink },
+            canvas_ink: if light { Tokens::LIGHT.canvas_ink } else { Tokens::DARK.canvas_ink },
             crosshair: crosshair_color(bg),
             ..self
         }
@@ -238,7 +251,7 @@ impl Tokens {
 
 /// The thin crosshair and pickbox contrast with the surface under their centre.
 pub(crate) fn crosshair_color(background: Color32) -> Color32 {
-    if luminance(background) > 0.5 { Color32::from_rgb(0x20, 0x20, 0x20) } else { Tokens::DARK.crosshair }
+    if luminance(background) > 0.5 { Tokens::LIGHT.crosshair } else { Tokens::DARK.crosshair }
 }
 
 /// The user's drawing-area preferences (Options ▸ Display and Drafting); `None` keeps the theme's
