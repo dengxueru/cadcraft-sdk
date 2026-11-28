@@ -103,7 +103,7 @@ fn dock(side: DockEdge, width: f32, groups: &[Panel]) -> Node<Panel> {
     Node::dock(side, vec![Column::new(groups).with_width(width)])
 }
 
-/// Tool Sets in the left dock, the drawing, and Layers above Properties in the right dock.
+/// Tool Sets in the left dock, the drawing, and Properties in the right dock.
 pub fn default_workspace() -> Workspace {
     Workspace::new(Layout::new(
         Some(Node::split(
@@ -114,7 +114,7 @@ pub fn default_workspace() -> Workspace {
                 Axis::X,
                 SplitSize::FixedSecond(PALETTES_WIDTH),
                 tabs(Panel::Canvas),
-                dock(DockEdge::End, PALETTES_WIDTH, &[Panel::Layers, Panel::Properties]),
+                dock(DockEdge::End, PALETTES_WIDTH, &[Panel::Properties]),
             ),
         )),
         Vec::new(),
@@ -431,7 +431,9 @@ fn sync(workspace: &mut Workspace, app: &crate::CadApp) -> Result<(), String> {
     } else if !workspace.layout().contains(&Panel::Layers) && !workspace.layout().contains(&Panel::Properties) {
         // Reopen the palette that closed last before the one recorded beside it.
         set_visible(workspace, Panel::Properties, true)?;
-        set_visible(workspace, Panel::Layers, true)?;
+        if workspace.hidden().iter().any(|(panel, _)| *panel == Panel::Layers) {
+            set_visible(workspace, Panel::Layers, true)?;
+        }
     }
     Ok(())
 }

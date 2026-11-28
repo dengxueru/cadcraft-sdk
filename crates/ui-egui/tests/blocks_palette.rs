@@ -74,9 +74,7 @@ fn json_blockspalette_lists_and_never_opens_the_palette() {
 fn a_click_starts_insert_for_the_block() {
     let mut app = drawing();
     // Alone in the dock the palette has the whole column.
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     let mut h = harness(app);
@@ -91,9 +89,7 @@ fn a_click_starts_insert_for_the_block() {
 fn options_are_off_while_placing_and_the_block_is_placed_again_until_cancelled() {
     use cadcraft_engine::Input;
     let mut app = drawing();
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     let mut h = harness(app);
@@ -128,9 +124,7 @@ fn another_command_between_two_frames_ends_the_repeat() {
     use cadcraft_engine::Input;
     use cadcraft_engine::geom::Vec2;
     let mut app = drawing();
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     let mut h = harness(app);
@@ -182,9 +176,7 @@ fn a_transparent_command_while_placing_keeps_the_repeat() {
     use cadcraft_engine::Input;
     use cadcraft_engine::geom::Vec2;
     let mut app = drawing();
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     let mut h = harness(app);
@@ -208,9 +200,7 @@ fn a_transparent_command_while_placing_keeps_the_repeat() {
 fn a_transparent_command_ending_inside_the_insert_does_not_count_as_a_placement() {
     use cadcraft_engine::Input;
     let mut app = drawing();
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     let mut h = harness(app);
@@ -301,9 +291,7 @@ fn a_library_is_added_listed_placed_and_removed() {
     let file = dir.join("valves.dxf");
     std::fs::write(&file, b"x").unwrap();
     let mut app = drawing();
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.run("blocklibraries", json!({ "op": "add", "path": file.to_string_lossy() })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
@@ -393,9 +381,7 @@ fn the_toolbar_icon_and_the_window_menu_open_the_palette_not_a_dialog() {
 fn repeat_placement_goes_on_when_the_block_is_placed_exploded() {
     use cadcraft_engine::Input;
     let mut app = drawing();
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     let mut h = harness(app);
@@ -426,9 +412,7 @@ fn repeat_placement_goes_on_when_the_block_is_placed_exploded() {
 fn a_hidden_palette_does_not_start_placing_again_when_it_comes_back() {
     use cadcraft_engine::Input;
     let mut app = drawing();
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     let mut h = harness(app);
@@ -450,9 +434,7 @@ fn a_hidden_palette_does_not_start_placing_again_when_it_comes_back() {
 #[test]
 fn repeat_placement_does_not_carry_over_to_another_drawing() {
     let mut app = drawing();
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     let mut h = harness(app);
@@ -476,9 +458,7 @@ fn references(app: &CadApp) -> usize {
 
 /// `app` with the palette open and the panels above it closed, so its gallery has room.
 fn open_palette(mut app: CadApp) -> Harness<'static, CadApp> {
-    for panel in ["layers", "properties"] {
-        app.run("ui.dock", json!({ "operation": "close", "panel": panel })).unwrap();
-    }
+    app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     harness(app)

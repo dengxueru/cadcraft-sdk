@@ -140,6 +140,7 @@ fn window_menu_toggle_preserves_calculator_history_and_command_line_input() {
 fn toggle_restores_floating_or_docked_location_without_hiding_other_panels() {
     for floating in [false, true] {
         let mut app = CadApp::new(Session::default(), Services::default());
+        app.run("ui.panel.layers", json!({})).unwrap();
         app.run("ui.panel.quickcalc", Value::Null).unwrap();
         let params = if floating {
             json!({"operation":"float", "panel":"quickCalc", "rect":[80,120,360,480]})

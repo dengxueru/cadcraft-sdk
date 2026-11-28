@@ -52,6 +52,11 @@ fn tab(h: &Harness<'_, CadApp>, label: &str) -> Rect {
     h.get_by_role_and_label(egui::accesskit::Role::Tab, label).rect()
 }
 
+fn open_layers(h: &mut Harness<'_, CadApp>) {
+    h.state_mut().run("ui.panel.layers", json!({})).unwrap();
+    h.run_steps(3);
+}
+
 /// The columns of the dock on `side`, from the window edge inwards.
 fn columns(layout: &Layout<Panel>, side: DockEdge) -> Vec<Column<Panel>> {
     let mut nodes: Vec<&Node<Panel>> = layout.root.iter().collect();
@@ -86,7 +91,7 @@ fn frames(layout: &Layout<Panel>) -> Vec<Vec<Panel>> {
 }
 
 #[test]
-fn default_layout_is_tool_sets_left_and_the_palettes_right_in_dock_columns() {
+fn default_layout_shows_properties_and_opens_layers_above_it_on_request() {
     use cadcraft_ui_egui::docking::{PALETTES_WIDTH, TOOL_SETS_WIDTH, default_workspace, validate};
     let workspace = default_workspace();
     validate(&workspace).unwrap();
@@ -96,20 +101,22 @@ fn default_layout_is_tool_sets_left_and_the_palettes_right_in_dock_columns() {
     let start = columns(layout, DockEdge::Start);
     let end = columns(layout, DockEdge::End);
     assert_eq!(dock_panels(layout, DockEdge::Start), [[[Panel::ToolSets]]]);
-    assert_eq!(dock_panels(layout, DockEdge::End), [vec![vec![Panel::Layers], vec![Panel::Properties]]]);
+    assert_eq!(dock_panels(layout, DockEdge::End), [[[Panel::Properties]]]);
     assert_eq!((start[0].width, end[0].width), (Some(TOOL_SETS_WIDTH), Some(PALETTES_WIDTH)));
     assert!(start.iter().chain(&end).all(|column| !column.iconic));
     assert!(start.iter().chain(&end).flat_map(|column| &column.groups).all(|group| group.height.is_none() && !group.minimized));
     assert!(!layout.contains(&Panel::QuickCalc) && !layout.contains(&Panel::ExternalRefs));
 
-    // Drawn: Tool Sets left of the drawing, Layers above Properties right of it, Layers at its
-    // own height and Properties taking the rest of the column.
-    let h = harness(None, 1280.0, 1.0);
+    let mut h = harness(None, 1280.0, 1.0);
     let drawing = h.state().canvas.rect.expect("the drawing view is drawn");
     let tools = tab(&h, "Tool Sets");
+    assert!(tools.right() <= drawing.left() + 1.0, "{tools:?} {drawing:?}");
+    assert!(tab(&h, "Properties").left() >= drawing.right() - 1.0);
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Tab, "Layers").is_none());
+
+    open_layers(&mut h);
     let layers = tab(&h, "Layers");
     let properties = tab(&h, "Properties");
-    assert!(tools.right() <= drawing.left() + 1.0, "{tools:?} {drawing:?}");
     assert!(layers.left() >= drawing.right() - 1.0 && properties.left() >= drawing.right() - 1.0, "{layers:?} {properties:?} {drawing:?}");
     // Layers keeps most of its own height above Properties.
     assert!(properties.top() - layers.bottom() > 200.0, "{layers:?} {properties:?}");
@@ -118,6 +125,7 @@ fn default_layout_is_tool_sets_left_and_the_palettes_right_in_dock_columns() {
 #[test]
 fn a_palette_column_collapses_to_icons_beside_the_drawing() {
     let mut h = harness(None, 1280.0, 1.0);
+    open_layers(&mut h);
     h.state_mut().run("ui.dock", json!({"action":{"SetIconic":{"panel":"layers","iconic":true}}})).unwrap();
     h.run_steps(4);
     assert!(columns(h.state().ui.docking.layout(), DockEdge::End)[0].iconic);
@@ -137,6 +145,7 @@ fn a_palette_column_collapses_to_icons_beside_the_drawing() {
 #[test]
 fn real_panel_drag_float_close_reopen_and_full_workspace_reload() {
     let mut harness = harness(None, 1280.0, 1.0);
+    open_layers(&mut harness);
     let source = tab(&harness, "Layers").center();
     let target = tab(&harness, "Tool Sets").center();
     drag(&mut harness, source, target);
@@ -199,6 +208,7 @@ fn docking_renders_default_float_and_redocked_at_normal_and_narrow_sizes() {
             let mut harness = harness(None, width, scale);
             for state in ["default", "floating", "redocked"] {
                 if state == "floating" {
+                    open_layers(&mut harness);
                     harness.state_mut().run("ui.dock", json!({"operation":"float", "panel":"layers", "rect":[160,100,300,380]})).unwrap();
                 } else if state == "redocked" {
                     harness
@@ -209,8 +219,10 @@ fn docking_renders_default_float_and_redocked_at_normal_and_narrow_sizes() {
                 harness.run_steps(5);
                 harness.state().ui.docking.validate().unwrap();
                 let content = harness.state().ui.docking.layout().panels();
-                assert_eq!(content.len(), 4);
+                assert_eq!(content.len(), if state == "default" { 3 } else { 4 });
                 assert!(content.contains(&&Panel::Canvas));
+                assert!(content.contains(&&Panel::Properties));
+                assert_eq!(content.contains(&&Panel::Layers), state != "default");
                 if let Ok(directory) = std::env::var("CRAFT_UI_DOCKING_DIR") {
                     std::fs::create_dir_all(&directory).unwrap();
                     harness.render().unwrap().save(format!("{directory}/cad-{width}-{scale}-{state}.png")).unwrap();
@@ -223,6 +235,7 @@ fn docking_renders_default_float_and_redocked_at_normal_and_narrow_sizes() {
 #[test]
 fn automation_reaches_column_and_group_resizes_tab_reorder_and_minimize_through_the_same_handler() {
     let mut h = harness(None, 1280.0, 1.0);
+    open_layers(&mut h);
     let act = |h: &mut Harness<'_, CadApp>, action: Action<Panel>| {
         h.state_mut().run("ui.dock", json!({"action": serde_json::to_value(action).unwrap()})).unwrap();
     };
@@ -245,6 +258,7 @@ fn grouped_restore_preserves_order_and_rectangle_in_both_close_orders_after_relo
     use craft_behavior::dock::DockPlacement;
     for order in [[Panel::Layers, Panel::Properties], [Panel::Properties, Panel::Layers]] {
         let mut workspace = default_workspace();
+        reveal_panel(&mut workspace, Panel::Layers).unwrap();
         let rect = Rect::from_min_size(egui::pos2(50.0, 60.0), vec2(320.0, 400.0));
         workspace.apply(Action::float(Panel::Layers, rect), false, permissions).unwrap();
         workspace.apply(Action::move_beside(Panel::Properties, Panel::Layers, DockPlacement::tab(Some(Panel::Layers))), false, permissions).unwrap();
@@ -265,6 +279,7 @@ fn grouped_restore_preserves_order_and_rectangle_in_both_close_orders_after_relo
 #[test]
 fn palettes_off_and_on_reopen_a_floating_group_as_one_window() {
     let mut h = harness(None, 1280.0, 1.0);
+    open_layers(&mut h);
     h.state_mut().run("ui.dock", json!({"operation":"float","panel":"layers","rect":[400,250,300,350]})).unwrap();
     h.state_mut().run("ui.dock", json!({"operation":"move","panel":"properties","target":"layers","zone":"center"})).unwrap();
     h.state_mut().run("ui.dock", json!({"operation":"close","panel":"properties"})).unwrap();
@@ -296,6 +311,7 @@ fn window_menu_reopens_closed_and_new_palettes_in_their_dock_groups() {
     use cadcraft_ui_egui::docking::{PALETTES_WIDTH, TOOL_SETS_WIDTH};
     let mut h = harness(None, 1280.0, 1.0);
     // A closed palette comes back where it was.
+    open_layers(&mut h);
     h.state_mut().run("ui.dock", json!({"operation":"close","panel":"layers"})).unwrap();
     h.run_steps(3);
     menus::activate(h.state_mut(), "ui.panel.layers");
@@ -314,10 +330,7 @@ fn window_menu_reopens_closed_and_new_palettes_in_their_dock_groups() {
     h.state_mut().run("ui.dock.reset", json!({})).unwrap();
     h.state_mut().run("xref", serde_json::Value::Null).unwrap();
     h.run_steps(3);
-    assert_eq!(
-        dock_panels(h.state().ui.docking.layout(), DockEdge::End),
-        [vec![vec![Panel::Layers], vec![Panel::Properties], vec![Panel::ExternalRefs]]]
-    );
+    assert_eq!(dock_panels(h.state().ui.docking.layout(), DockEdge::End), [vec![vec![Panel::Properties], vec![Panel::ExternalRefs]]]);
     // Tool Sets with no recorded place and no left dock makes one at its width.
     let mut workspace = cadcraft_ui_egui::docking::default_workspace();
     workspace.apply(Action::close(Panel::ToolSets), false, cadcraft_ui_egui::docking::permissions).unwrap();
@@ -348,6 +361,7 @@ fn explicit_properties_open_restores_closed_panel_and_activates_inactive_tab() {
     harness.state_mut().run("ui.dock", json!({"operation":"close","panel":"properties"})).unwrap();
     harness.state_mut().cmdline("PROPERTIES");
     assert!(harness.state().ui.docking.layout().contains(&Panel::Properties));
+    open_layers(&mut harness);
     harness.state_mut().run("ui.dock", json!({"operation":"float","panel":"layers","rect":[400,250,300,350]})).unwrap();
     harness.state_mut().run("ui.dock", json!({"operation":"move","panel":"properties","target":"layers","zone":"center"})).unwrap();
     harness.state_mut().run("ui.dock", json!({"operation":"activate","panel":"layers"})).unwrap();
@@ -361,6 +375,7 @@ fn explicit_properties_open_restores_closed_panel_and_activates_inactive_tab() {
 #[test]
 fn middle_press_over_floating_panel_does_not_pan_drawing() {
     let mut harness = harness(None, 1280.0, 1.0);
+    open_layers(&mut harness);
     harness.state_mut().run("ui.dock", json!({"operation":"float","panel":"layers","rect":[400,250,300,350]})).unwrap();
     harness.run_steps(4);
     let before = harness.state().session.state().unwrap().view();
@@ -399,9 +414,10 @@ fn properties_typed_in_rendered_command_line_reopens_and_selects_actual_workspac
     let drawing = h.state().session.doc().unwrap().clone();
     let tools = h.state().ui.docking.layout().location(&Panel::ToolSets).unwrap();
     type_command(&mut h, "PROPERTIES");
-    assert_eq!(dock_panels(h.state().ui.docking.layout(), DockEdge::End), [vec![vec![Panel::Layers], vec![Panel::Properties]]]);
+    assert_eq!(dock_panels(h.state().ui.docking.layout(), DockEdge::End), [[[Panel::Properties]]]);
     assert_eq!(h.state().ui.docking.layout().location(&Panel::ToolSets).unwrap(), tools);
 
+    open_layers(&mut h);
     h.state_mut().run("ui.dock", json!({"operation":"float","panel":"layers","rect":[400,250,300,350]})).unwrap();
     h.state_mut().run("ui.dock", json!({"operation":"move","panel":"properties","target":"layers","zone":"center"})).unwrap();
     h.state_mut().run("ui.dock", json!({"operation":"activate","panel":"layers"})).unwrap();
@@ -415,6 +431,7 @@ fn properties_typed_in_rendered_command_line_reopens_and_selects_actual_workspac
 #[test]
 fn reset_typed_in_canvas_preserves_authoritative_workspace_replacement() {
     let mut h = harness(None, 1280.0, 1.0);
+    open_layers(&mut h);
     h.state_mut().run("ui.dock", json!({"operation":"float","panel":"layers","rect":[400,200,300,350]})).unwrap();
     h.run_steps(3);
     let drawing = h.state().session.doc().unwrap().clone();
@@ -458,7 +475,7 @@ fn palettes_dock_only_in_the_left_and_right_columns() {
     // Neither the drawing nor the bottom edge takes a drop: the palette floats there.
     for to in [drawing.center(), egui::pos2(drawing.center().x, drawing.bottom() - 4.0)] {
         h.state_mut().run("ui.dock.reset", json!({})).unwrap();
-        h.run_steps(3);
+        open_layers(&mut h);
         let from = tab(&h, "Layers").center();
         drag(&mut h, from, to);
         let layout = h.state().ui.docking.layout();
@@ -469,7 +486,7 @@ fn palettes_dock_only_in_the_left_and_right_columns() {
     // The left window edge, where Tool Sets docks: the drop leaves the drawing the only frame and Tool Sets in its
     // column. Whether the palette becomes a new outer column there is the dock's own edge-drop rule.
     h.state_mut().run("ui.dock.reset", json!({})).unwrap();
-    h.run_steps(3);
+    open_layers(&mut h);
     let from = tab(&h, "Layers").center();
     drag(&mut h, from, egui::pos2(3.0, drawing.center().y));
     let layout = h.state().ui.docking.layout();
@@ -478,7 +495,7 @@ fn palettes_dock_only_in_the_left_and_right_columns() {
     // Without a left dock, the left window edge makes one.
     h.state_mut().run("ui.dock.reset", json!({})).unwrap();
     h.state_mut().run("ui.toggle.toolsets", json!({"on": false})).unwrap();
-    h.run_steps(4);
+    open_layers(&mut h);
     assert!(columns(h.state().ui.docking.layout(), DockEdge::Start).iter().all(|column| column.groups.is_empty()));
     let drawing = h.state().canvas.rect.unwrap();
     let from = tab(&h, "Layers").center();
@@ -494,6 +511,7 @@ fn palettes_dock_only_in_the_left_and_right_columns() {
 #[test]
 fn every_closable_panel_tab_has_a_close_button_that_closes_it() {
     let mut h = harness(None, 1280.0, 1.0);
+    open_layers(&mut h);
     assert!(h.query_by_label("Close Tool Sets").is_some(), "docked tabs show a close button");
     assert!(h.query_by_label("Close Drawing").is_none(), "the drawing view is not a closable panel");
     // External References opens as a tab; its button sits beside the title, not over it.
