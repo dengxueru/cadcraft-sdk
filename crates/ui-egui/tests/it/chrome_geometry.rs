@@ -140,13 +140,14 @@ fn layout_tabs_and_add_button_work_with_toolsets_shown_or_hidden() {
 }
 
 #[test]
-fn compact_toolbar_overflow_keeps_help_reachable() {
+fn compact_toolbar_overflow_keeps_area_reachable() {
     let mut h = harness(900.0, 560.0, 1.0, false);
     h.get_by_label("More toolbar commands").click();
     h.run_steps(3);
-    h.get_by_label("Help").click();
+    assert!(h.query_by_label("Help").is_none());
+    h.get_by_label("Area").click();
     h.run_steps(3);
-    assert_eq!(h.state().ui.dialog.as_deref(), Some("about"));
+    assert_eq!(h.state().session.running.as_ref().map(|command| command.id.as_str()), Some("area"));
 }
 
 #[test]

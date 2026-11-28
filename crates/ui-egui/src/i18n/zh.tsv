@@ -199,6 +199,7 @@
 	Drafting Settings...	草图设置...
 	Draw	绘图
 	Draw Order	绘图次序
+	Drawing	图形
 	Drawing (DWG)	图形 (DWG)
 	Drawing (DXF)	图形 (DXF)
 	Drawing Limits	图形界限
@@ -327,6 +328,7 @@
 	Height: {height}	高度: {height}
 	Helix	螺旋
 	Help	帮助
+	Hide	隐藏
 	Hide All	全部隐藏
 	Hide All Constraint Bars	隐藏所有约束栏
 	Hide All Dynamic Dimensions	隐藏所有动态标注
@@ -598,6 +600,7 @@
 	Quick Select Properties	快速选择特性
 	Quick Select...	快速选择...
 	QuickCalc	快速计算器
+	Quit	退出
 	Quit CADCraft	退出 CADCraft
 	Radius	半径
 	Raster Image	光栅图像

@@ -480,6 +480,7 @@ fn live_switch_translates_the_shell_without_mutating_drawing_or_automation() {
     let mut app = CadApp::new(Session::new(), Services::default());
     app.ui.in_window_menu = true;
     app.session.state_mut().unwrap().title = "Open".into();
+    app.run("ui.panel.properties", json!({})).unwrap();
     let ctx = egui::Context::default();
     crate::framework::install_headless(&ctx);
     app.logic(&ctx);
@@ -511,6 +512,7 @@ fn live_switch_translates_the_shell_without_mutating_drawing_or_automation() {
         assert!(app.run("ui.language", json!({"lang":"bad"})).is_err());
         app.run("ui.resetpalettes", json!({})).unwrap();
         assert_eq!(app.language(), shown);
+        app.run("ui.panel.properties", json!({})).unwrap();
     }
     // The general ui.set route saves the same preference and installs the same fonts.
     for code in ["ko", "zh", "en"] {
@@ -531,7 +533,6 @@ fn dialogs_render_in_every_language_and_keep_their_source_ids() {
     for language in translated() {
         for (dialog, heading) in [
             ("dsettings", "Drafting Settings"),
-            ("about", "About CADCraft"),
             ("commands", "Command Reference"),
             ("layers", "Layer Properties Manager"),
             ("qselect", "Quick Select"),

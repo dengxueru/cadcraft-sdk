@@ -47,13 +47,13 @@ fn opacity_of(shapes: &[egui::epaint::ClippedShape], text: &str) -> Option<u8> {
     shapes.iter().find_map(|s| find(&s.shape, text))
 }
 
-/// The opacity the About dialog's text has in the first frame it is painted, and a second later.
-fn about_fade(app: &mut CadApp) -> (u8, u8) {
-    const TEXT: &str = "clean-room CAD application";
+/// The opacity the Drafting Settings dialog's text has in the first frame it is painted, and a second later.
+fn dialog_fade(app: &mut CadApp) -> (u8, u8) {
+    const TEXT: &str = "Snap and Grid";
     let ctx = egui::Context::default();
     cadcraft_ui_egui::framework::install_headless(&ctx);
     frame(app, &ctx, Vec::new(), |_| ()); // the app itself, before the dialog opens
-    app.start("ui.dialog.about");
+    app.start("ui.dialog.dsettings");
     let mut first = None;
     for _ in 0..60 {
         let (_, shapes) = frame(app, &ctx, Vec::new(), |_| ());
@@ -70,20 +70,20 @@ fn dialogs_fade_in_only_while_animation_effects_show() {
     for system in [None, Some(true)] {
         let mut a = app();
         a.system_animations = system;
-        let (first, settled) = about_fade(&mut a);
+        let (first, settled) = dialog_fade(&mut a);
         assert!(first < 255, "{system:?}: the dialog fades in ({first})");
         assert_eq!(settled, 255, "{system:?}");
     }
     // The OS shows none: the dialog is there, whole, in its first frame.
     let mut a = app();
     a.system_animations = Some(false);
-    assert_eq!(about_fade(&mut a), (255, 255));
+    assert_eq!(dialog_fade(&mut a), (255, 255));
     // The user's own choice outranks the OS, either way.
     a.start("ui.animations.on");
-    assert!(about_fade(&mut a).0 < 255);
+    assert!(dialog_fade(&mut a).0 < 255);
     a.system_animations = Some(true);
     a.start("ui.animations.off");
-    assert_eq!(about_fade(&mut a), (255, 255));
+    assert_eq!(dialog_fade(&mut a), (255, 255));
 }
 
 #[test]

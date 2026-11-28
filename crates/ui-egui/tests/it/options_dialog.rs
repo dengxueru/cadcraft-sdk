@@ -121,9 +121,12 @@ fn profile_survives_a_restart_and_keeps_the_prefs_format() {
     let saved = a.profile_json();
 
     let mut b = app();
-    b.load_profile(&saved);
+    let mut legacy_profile: Value = serde_json::from_str(&saved).unwrap();
+    legacy_profile["checkUpdatesAtStart"] = json!(true);
+    b.load_profile(&legacy_profile.to_string());
     let (ra, rb) = (a.run("options", json!({})).unwrap(), b.run("options", json!({})).unwrap());
     assert_eq!(ra, rb);
+    assert!(rb.get("checkUpdatesAtStart").is_none());
     assert_eq!(rb["POLARANG"], json!(45.0));
     assert!(!b.session.settings.polarmode, "AUTOSNAP 37 is polar tracking off");
     assert!(b.ui.system_cursor);

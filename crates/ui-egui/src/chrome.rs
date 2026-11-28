@@ -38,7 +38,6 @@ const TOOLBAR: &[&[(Icon, &str, &str, Option<&str>)]] = &[
         (Icon::Blocks, "ui.dialog.blocks", "Blocks", None),
     ],
     &[(Icon::Measure, "dist", "Measure Distance", None), (Icon::List, "list", "List", None), (Icon::Area, "area", "Area", None)],
-    &[(Icon::Help, "ui.dialog.about", "Help", None)],
 ];
 
 /// Height of the macOS integrated title row (#161): the standard 28 pt title-bar band AppKit centres the traffic
@@ -57,8 +56,8 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
         if title_h > 0.0 {
             // The window's title bar: its free area moves the window and follows the system's double-click setting.
             let title = match app.session.state() {
-                Ok(st) if !app.ui.start_tab => format!("CADCraft      {}{}", st.title, if st.title.contains('.') { "" } else { ".dwg" }),
-                _ => format!("CADCraft      {}", crate::tl!("Start")),
+                Ok(st) if !app.ui.start_tab => format!("{}{}", st.title, if st.title.contains('.') { "" } else { ".dwg" }),
+                _ => crate::tl!("Start").to_string(),
             };
             let row = Rect::from_min_size(r.min, vec2(r.width(), title_h));
             ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
@@ -525,13 +524,7 @@ pub fn start_page(app: &mut CadApp, ui: &mut egui::Ui) {
     let left = Rect::from_min_size(r.min, vec2(300.0, r.height()));
     p.rect_filled(left, 0.0, t.chrome_dark);
     p.rect_filled(Rect::from_min_max(pos2(left.right(), r.top()), r.max), 0.0, t.chrome);
-    p.text(
-        pos2(left.left() + 34.0, left.top() + 70.0),
-        egui::Align2::LEFT_CENTER,
-        crate::os_window::drawn_name(),
-        egui::FontId::proportional(28.0),
-        t.text,
-    );
+    p.text(pos2(left.left() + 34.0, left.top() + 70.0), egui::Align2::LEFT_CENTER, crate::tl!("Start"), egui::FontId::proportional(28.0), t.text);
     p.text(
         pos2(left.left() + 34.0, left.top() + 98.0),
         egui::Align2::LEFT_CENTER,

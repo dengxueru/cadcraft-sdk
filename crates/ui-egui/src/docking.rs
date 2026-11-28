@@ -100,10 +100,10 @@ const LAYERS_HEIGHT: f32 = 280.0;
 
 fn dock(side: DockEdge, width: f32, groups: &[Panel]) -> Node<Panel> {
     let groups = groups.iter().map(|panel| Group::new(vec![*panel], 0)).collect();
-    Node::dock(side, vec![Column::new(groups).with_width(width)])
+    Node::dock(side, vec![Column::new(groups).with_width(width).with_iconic(side == DockEdge::End)])
 }
 
-/// Tool Sets in the left dock, the drawing, and Properties in the right dock.
+/// Tool Sets in the left dock, the drawing, and a collapsed Properties column on the right.
 pub fn default_workspace() -> Workspace {
     Workspace::new(Layout::new(
         Some(Node::split(
@@ -237,6 +237,9 @@ pub fn reveal_panel(workspace: &mut Workspace, panel: Panel) -> Result<(), Strin
         let actions: Vec<_> = home(next.layout(), panel).into_iter().chain([Action::activate(panel)]).collect();
         next.apply_all(actions, false, permissions).map_err(|error| error.to_string())?;
     }
+    if next.layout().location(&panel).ok().and_then(|location| location.group).and_then(|group| group.column).is_some_and(|column| column.iconic) {
+        next.apply(Action::set_iconic(panel, false), false, permissions).map_err(|error| error.to_string())?;
+    }
     validate(&next)?;
     *workspace = next;
     Ok(())
@@ -274,14 +277,8 @@ fn apply_command(workspace: &mut Workspace, params: &Value) -> Result<(), String
         serde_json::from_value(action.clone()).map_err(|error| error.to_string())?
     } else {
         let operation: DockOperation = serde_json::from_value(params.clone()).map_err(|error| error.to_string())?;
-        if let DockOperation::Open { panel } | DockOperation::Activate { panel } = &operation
-            && !workspace.layout().contains(panel)
-        {
-            let mut next = workspace.clone();
-            reveal_panel(&mut next, *panel)?;
-            validate(&next)?;
-            *workspace = next;
-            return Ok(());
+        if let DockOperation::Open { panel } | DockOperation::Activate { panel } = operation {
+            return reveal_panel(workspace, panel);
         }
         operation.action(workspace.layout()).map_err(|error| error.to_string())?
     };

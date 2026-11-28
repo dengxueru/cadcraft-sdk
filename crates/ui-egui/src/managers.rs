@@ -642,6 +642,13 @@ fn device_label(page: &cadcraft_doc::PageSetup) -> &str {
     if page.device.trim().is_empty() { "None" } else { page.device.as_str() }
 }
 
+fn plotter_display_name(name: &str) -> &str {
+    [("CADCraft PDF", "PDF"), ("CADCraft PNG", "PNG"), ("CADCraft SVG", "SVG")]
+        .into_iter()
+        .find_map(|(id, label)| name.eq_ignore_ascii_case(id).then_some(label))
+        .unwrap_or(name)
+}
+
 /// A page setup's plot style table, or `"None"`.
 fn style_label(page: &cadcraft_doc::PageSetup) -> &str {
     if cadcraft_doc::no_plot_style_table(&page.plot_style_table) { "None" } else { page.plot_style_table.as_str() }
@@ -682,7 +689,7 @@ fn page_rows(
 ) -> Option<(&'static str, Value)> {
     let mut change = None;
     ui.label("Printer/plotter");
-    egui::ComboBox::from_id_salt(salt.with("device")).selected_text(device_label(page)).width(190.0).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt(salt.with("device")).selected_text(plotter_display_name(device_label(page))).width(190.0).show_ui(ui, |ui| {
         if ui.selectable_label(device_label(page) == "None", "None").on_hover_text("PDF on the paper chosen below").clicked()
             && device_label(page) != "None"
         {
@@ -690,7 +697,10 @@ fn page_rows(
         }
         for dev in choices.devices.iter() {
             let on = dev.name.eq_ignore_ascii_case(&page.device);
-            if ui.selectable_label(on, &dev.name).on_hover_text(format!("{} ({})", dev.description, dev.output.as_str().to_uppercase())).clicked()
+            if ui
+                .selectable_label(on, plotter_display_name(&dev.name))
+                .on_hover_text(format!("{} ({})", dev.description, dev.output.as_str().to_uppercase()))
+                .clicked()
                 && !on
             {
                 change = Some(("device", json!(dev.name)));
@@ -1280,6 +1290,7 @@ mod plot_dialog_tests {
         let mut st = state("Model");
         apply_page_change(&mut st.page, "device", &json!("CADCraft PNG"));
         assert_eq!(st.page.device, "CADCraft PNG");
+        assert_eq!(plotter_display_name(device_label(&st.page)), "PNG");
         let dev = cadcraft_engine::cmd::plotters::find_device("CADCraft PNG").unwrap();
         assert!(dev.papers.iter().any(|p| p.name == st.page.paper), "a paper of the device: {}", st.page.paper);
         assert!(st.page.margins_mm.iter().any(|m| *m > 0.0), "the paper's printable area");

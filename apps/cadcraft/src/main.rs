@@ -309,7 +309,7 @@ const MIN_INNER_SIZE: [f32; 2] = [900.0, 560.0];
 /// its render pass ([`stencil_bits`]).
 fn window_options(restoring: bool, stencil: u8, frame: Option<&cadcraft_ui_egui::framework::Decision>) -> eframe::NativeOptions {
     let viewport = egui::ViewportBuilder::default()
-        .with_title(os_window::name_for(os_window::identity()))
+        .with_title(i18n::t(os_window::drawn_name()))
         .with_inner_size([1600.0, 1000.0])
         .with_min_inner_size(MIN_INNER_SIZE)
         .with_drag_and_drop(true)
@@ -415,7 +415,7 @@ fn report_launch_profile_error(error: &str) {
             return;
         }
         let _ = rfd::MessageDialog::new()
-            .set_title(os_window::name_for(LaunchIdentity::NightlyV1))
+            .set_title(i18n::t("Launch error"))
             .set_description(error)
             .set_level(rfd::MessageLevel::Error)
             .set_buttons(rfd::MessageButtons::Ok)
@@ -423,7 +423,7 @@ fn report_launch_profile_error(error: &str) {
     }
 }
 
-/// Select the immutable launch profile before logging, updates, fonts or saved state, and answer
+/// Select the immutable launch profile before logging, fonts or saved state, and answer
 /// the version query before any of that: `None` means the query has been answered and the process
 /// should return success without opening a window.
 fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
@@ -470,18 +470,6 @@ fn main() -> eframe::Result {
     cadcraft_io::dwg_worker::use_own_worker();
     // First, so every start-up record is captured; see `logging`.
     let logger = logging::install();
-    // The update helper relaunches this binary after a self-update; it runs and exits here. A
-    // nightly build is updated by the Launcher only, so it never finishes a stable helper.
-    #[cfg(not(target_arch = "wasm32"))]
-    if !is_nightly()
-        && let Some(done) = craft_update::self_update::finish(&cadcraft_ui_egui::UPDATE_APP, &arguments)
-    {
-        if let Err(e) = done {
-            eprintln!("CADCraft update helper failed: {e}");
-            std::process::exit(1);
-        }
-        return Ok(());
-    }
     // `--help` and `--version` print to standard output and exit 0. A usage error (an unknown or
     // repeated flag, a missing or bad value, a bad CADCRAFT_CONTROL_PORT) names the argument on
     // standard error and exits 2 before the window opens.
@@ -615,7 +603,7 @@ fn main() -> eframe::Result {
             // it, so nothing after `run_native` can be relied on there.
             app.services.at_exit = Some(Box::new(move || nightly_session::finish_once(&exit_watch, previous_unclean)));
             if previous_unclean {
-                app.set_status("CADCraft Nightly ended unexpectedly last time; your drawings were recovered where autosave had them.");
+                app.set_status(i18n::t("The previous session ended unexpectedly. Autosaved drawings were recovered where available."));
             }
             // File dialogs are sheets on macOS: a modal loop inside the event handler crashes the
             // app when the dialog is resized (#1527).
@@ -660,10 +648,6 @@ fn main() -> eframe::Result {
             // Autosave files (SAVEFILEPATH) default to `<settings dir>/autosave`.
             if let Some(dir) = &vars.config_dir {
                 app.enable_autosave(&dir.join("autosave"));
-                // A nightly build is updated by the Launcher, never by the app's own update check.
-                if !is_nightly() {
-                    app.enable_update_check();
-                }
                 // Startup LISP (acad.lsp, acaddoc.lsp) is read from `<settings>/support`; the
                 // folder is made so it is there to put them in.
                 let support = dir.join("support");

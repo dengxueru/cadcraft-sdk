@@ -1,5 +1,4 @@
-//! The app id and the channel name every CADCraft OS window and caption carries, plus the
-//! startup identity the desktop selects before any UI service exists.
+//! The desktop launch identity, application ID and framework name.
 //!
 //! The identity is immutable once selected: a stable build and a nightly build never share a
 //! window class, AUMID or app id, so docks, window rules and the taskbar keep them apart.
@@ -42,6 +41,7 @@ pub fn app_id() -> &'static str {
     id_for(identity())
 }
 
+/// The name passed to the window framework for the launch channel.
 pub const fn name_for(identity: LaunchIdentity) -> &'static str {
     match identity {
         LaunchIdentity::Stable => "CADCraft",
@@ -49,9 +49,9 @@ pub const fn name_for(identity: LaunchIdentity) -> &'static str {
     }
 }
 
-/// The drawn caption for the window ([`crate::chrome`]): stable draws its name exactly as before.
+/// The title used by the desktop window before a drawing is shown.
 pub fn drawn_name() -> &'static str {
-    name_for(identity())
+    "Drawing"
 }
 
 /// Whether the stable-only services (updater, control server, agent links) may run this launch.

@@ -360,6 +360,8 @@ fn tab_to_field(h: &mut Harness<'_, CadApp>, value: &str) {
 #[test]
 fn a_click_in_the_drawing_takes_the_keyboard_from_a_field() {
     let mut h = harness();
+    h.state_mut().run("ui.panel.properties", serde_json::json!({})).unwrap();
+    steps(&mut h, 3);
     let place = world(&h, 100.0, 100.0);
     let note = h.state_mut().run("text", serde_json::json!({"at": place, "text": "Note", "height": 2.5})).unwrap();
     h.state_mut().run("select", serde_json::json!({"handles": [note["handle"]]})).unwrap();

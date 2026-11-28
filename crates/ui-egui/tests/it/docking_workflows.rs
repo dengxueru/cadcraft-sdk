@@ -91,7 +91,7 @@ fn frames(layout: &Layout<Panel>) -> Vec<Vec<Panel>> {
 }
 
 #[test]
-fn default_layout_shows_properties_and_opens_layers_above_it_on_request() {
+fn default_layout_collapses_properties_and_opens_layers_above_it_on_request() {
     use cadcraft_ui_egui::docking::{PALETTES_WIDTH, TOOL_SETS_WIDTH, default_workspace, validate};
     let workspace = default_workspace();
     validate(&workspace).unwrap();
@@ -103,7 +103,7 @@ fn default_layout_shows_properties_and_opens_layers_above_it_on_request() {
     assert_eq!(dock_panels(layout, DockEdge::Start), [[[Panel::ToolSets]]]);
     assert_eq!(dock_panels(layout, DockEdge::End), [[[Panel::Properties]]]);
     assert_eq!((start[0].width, end[0].width), (Some(TOOL_SETS_WIDTH), Some(PALETTES_WIDTH)));
-    assert!(start.iter().chain(&end).all(|column| !column.iconic));
+    assert!(!start[0].iconic && end[0].iconic);
     assert!(start.iter().chain(&end).flat_map(|column| &column.groups).all(|group| group.height.is_none() && !group.minimized));
     assert!(!layout.contains(&Panel::QuickCalc) && !layout.contains(&Panel::ExternalRefs));
 
@@ -111,10 +111,16 @@ fn default_layout_shows_properties_and_opens_layers_above_it_on_request() {
     let drawing = h.state().canvas.rect.expect("the drawing view is drawn");
     let tools = tab(&h, "Tool Sets");
     assert!(tools.right() <= drawing.left() + 1.0, "{tools:?} {drawing:?}");
-    assert!(tab(&h, "Properties").left() >= drawing.right() - 1.0);
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Tab, "Properties").is_none());
     assert!(h.query_by_role_and_label(egui::accesskit::Role::Tab, "Layers").is_none());
+    assert!(h.query_all_by_label("Properties").any(|node| node.rect().left() >= drawing.right() - 1.0));
+
+    h.get_by_label("Expand column").click();
+    h.run_steps(4);
+    assert!(h.state().canvas.rect.unwrap().width() < drawing.width());
 
     open_layers(&mut h);
+    let drawing = h.state().canvas.rect.unwrap();
     let layers = tab(&h, "Layers");
     let properties = tab(&h, "Properties");
     assert!(layers.left() >= drawing.right() - 1.0 && properties.left() >= drawing.right() - 1.0, "{layers:?} {properties:?} {drawing:?}");
@@ -304,6 +310,7 @@ fn palettes_off_and_on_restore_the_right_dock_column() {
     let layout = h.state().ui.docking.layout();
     assert_eq!(dock_panels(layout, DockEdge::End), dock_panels(&before, DockEdge::End));
     assert_eq!(columns(layout, DockEdge::End)[0].width, columns(&before, DockEdge::End)[0].width);
+    assert!(columns(layout, DockEdge::End)[0].iconic);
 }
 
 #[test]

@@ -209,7 +209,7 @@ back up `%APPDATA%\CADCraft`, and copy the settings you want to retain into
 `CADCraftData`. Include the `autosave` folder if you need to recover unsaved drawings. The
 preferences and window state are kept apart, in `%APPDATA%\ai.storyteller.cadcraft\data\app.ron`:
 copy that file to `CADCraftData\app.ron` to keep them.
-Updating a portable ZIP, including through the updater, can restore `portable.txt`;
+Updating a portable ZIP can restore `portable.txt`;
 set `CADCRAFT_CONFIG_DIR` to your existing profile folder to keep using it across updates.
 
 `cadcraft-cli.exe` does not detect the marker. To share the desktop app's portable
