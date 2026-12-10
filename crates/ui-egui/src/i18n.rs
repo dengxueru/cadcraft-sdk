@@ -2,6 +2,7 @@
 //! English strings remain lookup keys; command IDs, drawing data and automation stay unchanged.
 //! Add a catalog, a `LANGUAGES` row and a preference variant to introduce another language.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -362,6 +363,22 @@ pub fn tr<'a>(language: &str, source: &'a str) -> &'a str {
 
 pub fn t(source: &str) -> &str {
     CURRENT.with(|l| tr(l.get(), source))
+}
+
+const LAYER_DELETE_ERROR_PREFIX: &str = "invalid parameters for `layer.delete`: ";
+
+pub(crate) fn layer_delete_failure(error: &str) -> String {
+    let reason = error.strip_prefix(LAYER_DELETE_ERROR_PREFIX).unwrap_or(error);
+    crate::tf!("Could not delete layer ({reason})", reason = t(reason))
+}
+
+/// Translate the displayed rejection without changing the engine's command log.
+pub(crate) fn command_history_line(line: &str) -> Cow<'_, str> {
+    if line.strip_prefix(LAYER_DELETE_ERROR_PREFIX).is_some_and(|reason| t(reason) != reason) {
+        Cow::Owned(layer_delete_failure(line))
+    } else {
+        Cow::Borrowed(line)
+    }
 }
 
 /// Menu headings can differ from command or object labels (e.g. Czech Kótování / Kóta).

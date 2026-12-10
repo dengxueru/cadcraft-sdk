@@ -138,7 +138,7 @@ fn in_use(d: &Drawing) -> Vec<String> {
 
 pub(super) fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> super::Action {
     let Ok(d) = app.session.doc() else {
-        super::no_drawing(ctx, crate::tl!("Dimension Style Manager"), open);
+        super::no_drawing(ctx, "Dimension Style Manager", open);
         return None;
     };
     let mut st: State = super::temp(ctx, STATE).unwrap_or_default();
@@ -418,14 +418,19 @@ fn description(d: &Drawing, selected: &str, current: &str, overrides: &Map<Strin
 fn shown(p: &DimProp, values: &Value) -> String {
     let v = dim_value(p, values);
     if let Some(o) = p.kind.options().into_iter().find(|o| o.value == v) {
-        return crate::i18n::t(&o.label).to_string();
+        return choice_label(p.kind, &o.label).to_string();
     }
     match v {
-        Value::String(s) => crate::i18n::t(&s).to_string(),
+        Value::String(s) if p.kind == DimPropKind::Color => crate::i18n::t(&s).to_string(),
+        Value::String(s) => s,
         Value::Bool(b) => crate::i18n::t(if b { "Yes" } else { "No" }).to_string(),
         Value::Null => String::new(),
         v => v.to_string(),
     }
+}
+
+fn choice_label(kind: DimPropKind, label: &str) -> &str {
+    if kind == DimPropKind::Arrow && label == "Closed" { crate::tl!("Closed arrow") } else { crate::i18n::t(label) }
 }
 
 fn new_page(ui: &mut egui::Ui, d: &Drawing, st: &mut State) {
@@ -548,12 +553,13 @@ fn fields(ui: &mut egui::Ui, d: &Drawing, st: &mut State) {
                 let template = st.values.get(p.field).and_then(Value::as_str).unwrap_or_default().to_string();
                 let (pre, suf) = split_post(&template);
                 let alt = p.field == "altPost";
-                let (lp_, ls_) = if alt { ("Alt prefix", "Alt suffix") } else { ("Dim prefix", "Dim suffix") };
+                let (prefix, suffix) =
+                    if alt { (crate::tl!("Alt prefix"), crate::tl!("Alt suffix")) } else { (crate::tl!("Dim prefix"), crate::tl!("Dim suffix")) };
                 let (mut pre2, mut suf2) = (pre.clone(), suf.clone());
-                let pre_label = ui.label(crate::i18n::t(lp_));
+                let pre_label = ui.label(prefix);
                 ui.add(egui::TextEdit::singleline(&mut pre2).desired_width(160.0)).labelled_by(pre_label.id);
                 ui.end_row();
-                let suf_label = ui.label(crate::i18n::t(ls_));
+                let suf_label = ui.label(suffix);
                 ui.add(egui::TextEdit::singleline(&mut suf2).desired_width(160.0)).labelled_by(suf_label.id);
                 ui.end_row();
                 if pre2 != pre || suf2 != suf {
@@ -654,7 +660,7 @@ fn fields(ui: &mut egui::Ui, d: &Drawing, st: &mut State) {
                 combo(ui, egui::Id::unique(id), &cur, names)
             }
             _ => {
-                let options = p.kind.options().into_iter().map(|o| (o.value, crate::i18n::t(&o.label).to_string())).collect();
+                let options = p.kind.options().into_iter().map(|o| (o.value, choice_label(p.kind, &o.label).to_string())).collect();
                 combo(ui, egui::Id::unique(id), &cur, options)
             }
         });

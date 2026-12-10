@@ -40,6 +40,21 @@ fn catalog_is_valid_and_preserves_placeholders_and_ellipses() {
     assert_eq!(tr("unknown", "Open"), "Open");
 }
 
+#[test]
+fn chinese_layer_deletion_errors_include_the_reason() {
+    for (reason, expected) in [
+        ("cannot delete layer 0, Defpoints or the current layer", "无法删除图层（图层 0、Defpoints 和当前图层均不能删除）"),
+        ("layer has objects on it", "无法删除图层（该图层上有对象）"),
+    ] {
+        let error = cadcraft_engine::EngineError::BadParams { cmd: "layer.delete".into(), msg: reason.into() }.to_string();
+        with_language("zh", || {
+            assert_eq!(layer_delete_failure(&error), expected);
+            assert_eq!(command_history_line(&error), expected);
+        });
+        assert_eq!(command_history_line(&error), error);
+    }
+}
+
 /// A prompt with options is translated without its own "or": the command line adds the
 /// translated " or [" before the options ("Select polyline or [Multiple]").
 #[test]
@@ -443,6 +458,38 @@ fn render(app: &mut CadApp, ctx: &egui::Context) -> String {
         output.textures_delta.clear();
     }
     text
+}
+
+#[test]
+fn format_menu_dialogs_show_chinese_titles_and_controls() {
+    let cases: [(&str, &[&str]); 7] = [
+        ("linetype", &["Linetype Manager", "Load...", "Global scale factor"]),
+        ("style", &["Text Style", "Styles", "Set Current"]),
+        ("dimstyle", &["Dimension Style Manager", "Compare..."]),
+        ("tablestyle", &["Table Style", "Styles", "Set Current"]),
+        ("mleaderstyle", &["Multileader Style", "Styles", "Set Current"]),
+        ("ddptype", &["Point Style", "Point Size", "Set Size Relative to Screen"]),
+        ("units", &["Drawing Units", "Decimal", "Inches", "OK", "Cancel"]),
+    ];
+    let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 760.0))), ..Default::default() };
+    for (command, labels) in cases {
+        let mut app = CadApp::new(Session::new(), Services::default());
+        app.start(command);
+        let ctx = egui::Context::default();
+        // A second frame makes the window visible after its first layout pass.
+        let draw = |app: &mut CadApp| {
+            let mut output = ctx.run_ui(input.clone(), |ui| with_language("zh", || crate::dialogs::show(app, ui.ctx())));
+            output.textures_delta.clear();
+            output
+        };
+        draw(&mut app);
+        let shown = painted_text(&draw(&mut app).shapes);
+        for &source in labels {
+            let label = tr("zh", source);
+            assert_ne!(label, source, "{command}: missing Chinese translation for {source:?}");
+            assert!(shown.lines().any(|line| line == label), "{command}: missing {label:?} in {shown:?}");
+        }
+    }
 }
 
 #[test]

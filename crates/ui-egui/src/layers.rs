@@ -15,6 +15,7 @@ use crate::theme::Tokens;
 /// Dialog-local UI state (kept in egui memory between frames).
 #[derive(Clone, Debug, Default)]
 struct LpmState {
+    doc_epoch: u64,
     /// 0 = All, 1 = All Used Layers.
     filter: u8,
     search: String,
@@ -25,6 +26,7 @@ struct LpmState {
     describing: Option<(String, String)>,
     sort_desc: bool,
     states: LayerStateControls,
+    delete_error: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -322,10 +324,18 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let sid = egui::Id::unique("lpm_state");
     let mut st: LpmState = ctx.data_mut(|d| d.get_temp(sid)).unwrap_or_default();
     let mut actions: Vec<(&str, Value)> = Vec::new();
+    let mut new_layer = None;
     let Ok(dst) = app.session.state() else {
         *open = false;
         return;
     };
+    if st.doc_epoch != app.session.doc_epoch {
+        st.doc_epoch = app.session.doc_epoch;
+        st.selected = None;
+        st.renaming = None;
+        st.describing = None;
+        st.delete_error = None;
+    }
     let d = &dst.doc;
     let cur = d.header.str("CLAYER", "0");
     let used = used_layers(d);
@@ -344,6 +354,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         .filter(|l| st.filter == 0 || used.contains(&l.name.to_ascii_lowercase()))
         .filter(|l| q.is_empty() || crate_wild(&q, &l.name.to_lowercase()))
         .collect();
+    let selected = st.selected.as_ref().filter(|name| shown.iter().any(|l| l.name.eq_ignore_ascii_case(name))).cloned();
     let title = match &vp {
         Some(_) => "Layer Properties Manager — current viewport",
         None => "Layer Properties Manager",
@@ -362,26 +373,24 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                     while d.layer(&format!("Layer{n}")).is_some() {
                         n += 1;
                     }
-                    let name = format!("Layer{n}");
-                    actions.push(("layer.new", json!({ "name": name })));
-                    st.renaming = Some((name.clone(), name.clone()));
-                    st.selected = Some(name);
+                    new_layer = Some(format!("Layer{n}"));
                 }
-                if icons::button(ui, Icon::Close, 24.0, "Delete Layer", false).clicked()
-                    && let Some(s) = &st.selected
+                if ui.add_enabled_ui(selected.is_some(), |ui| icons::button(ui, Icon::Close, 24.0, "Delete Layer", false)).inner.clicked()
+                    && let Some(name) = &selected
                 {
-                    actions.push(("layer.delete", json!({ "name": s })));
+                    actions.push(("layer.delete", json!({ "name": name })));
                 }
-                if icons::button(ui, Icon::MakeCurrent, 24.0, "Set Current", false).clicked()
-                    && let Some(s) = &st.selected
+                if ui.add_enabled_ui(selected.is_some(), |ui| icons::button(ui, Icon::MakeCurrent, 24.0, "Set Current", false)).inner.clicked()
+                    && let Some(name) = &selected
                 {
-                    actions.push(("layer.current", json!({ "name": s })));
+                    actions.push(("layer.current", json!({ "name": name })));
                 }
                 ui.separator();
                 st.states.saved(ui, &d.layer_states, &mut actions);
                 st.states.save(ui, &mut actions);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add(egui::TextEdit::singleline(&mut st.search).hint_text(crate::tl!("Search for layer")).desired_width(160.0))
+                        .accessible_name(crate::tl!("Search for layer"))
                         .on_hover_text(crate::tl!("Search for layer"));
                     icons::paint(
                         ui.painter(),
@@ -395,8 +404,14 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             ui.separator();
             // Reserve the footer before sizing the table, so the separator and footer do not
             // push the window past its requested height on every frame (#29).
-            let footer_height = ui.text_style_height(&egui::TextStyle::Small) + 2.0 * ui.spacing().item_spacing.y;
+            let footer_lines = if st.delete_error.is_some() { 2.0 } else { 1.0 };
+            let footer_height = footer_lines * ui.text_style_height(&egui::TextStyle::Small) + (footer_lines + 1.0) * ui.spacing().item_spacing.y;
             egui::Panel::bottom("lpm_footer").resizable(false).exact_size(footer_height).frame(egui::Frame::NONE).show(ui, |ui| {
+                if let Some(error) = &st.delete_error {
+                    let error = crate::i18n::layer_delete_failure(error);
+                    let message = ui.add(egui::Label::new(RichText::new(&error).small()).truncate()).on_hover_text(error);
+                    ui.ctx().accesskit_node_builder(message.id, |node| node.set_live(egui::accesskit::Live::Assertive));
+                }
                 ui.label(
                     RichText::new(crate::tf!(
                         "Layers displayed: {shown} of {total}.   Current layer: {layer}",
@@ -480,10 +495,31 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 });
             });
         });
-    ctx.data_mut(|dd| dd.insert_temp(sid, st));
-    for (c, p) in actions {
-        let _ = app.run(c, p);
+    if let Some(name) = new_layer
+        && app.run("layer.new", json!({ "name": name })).is_ok()
+    {
+        // The new layer is empty, and the active search may hide its generated name.
+        st.filter = 0;
+        if !crate_wild(&st.search.to_lowercase(), &name.to_lowercase()) {
+            st.search.clear();
+        }
+        st.renaming = Some((name.clone(), name.clone()));
+        st.selected = Some(name);
+        st.delete_error = None;
+        ctx.request_repaint();
     }
+    for (c, p) in actions {
+        let deleted = (c == "layer.delete").then(|| p["name"].as_str().unwrap_or_default().to_owned());
+        let result = app.run(c, p);
+        if let Some(name) = deleted {
+            st.delete_error = result.err();
+            if st.delete_error.is_none() && st.selected.as_deref().is_some_and(|selected| selected.eq_ignore_ascii_case(&name)) {
+                st.selected = None;
+            }
+            ctx.request_repaint();
+        }
+    }
+    ctx.data_mut(|dd| dd.insert_temp(sid, st));
 }
 
 /// One Layer Properties Manager row.
@@ -735,6 +771,7 @@ fn layer_identity(
                 .accessible_name(crate::tl!("Name"));
             if !r.has_focus() && !r.lost_focus() {
                 r.request_focus();
+                r.scroll_to_me(None);
             }
             if r.lost_focus() {
                 let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
@@ -759,6 +796,7 @@ fn layer_identity(
                 tooltip.show(|ui| ui.add(egui::Label::new(&name).wrap()));
             }
             if r.clicked() {
+                st.delete_error = None;
                 st.selected = Some(name.clone());
             }
             if r.double_clicked() && name != "0" && !name.eq_ignore_ascii_case("Defpoints") {
@@ -837,7 +875,18 @@ mod tests {
     use super::*;
     use egui::{Event, Modifiers, PointerButton};
     use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable, by};
+
+    fn manager_harness(mut app: CadApp) -> Harness<'static, CadApp> {
+        app.start("ui.dialog.layers");
+        Harness::builder().with_context_setup(crate::framework::install_headless).with_size(vec2(1600.0, 1000.0)).build_ui_state(
+            |ui, app: &mut CadApp| {
+                app.logic(&ui.ctx().clone());
+                app.ui(ui);
+            },
+            app,
+        )
+    }
 
     #[test]
     fn layer_search() {
@@ -845,6 +894,70 @@ mod tests {
         assert!(crate_wild("w*s", "walls"));
         assert!(crate_wild("?alls", "walls"));
         assert!(!crate_wild("x*", "walls"));
+    }
+
+    #[test]
+    fn new_layer_reveals_its_row_through_filters_and_scrolling() {
+        let mut session = cadcraft_engine::Session::new();
+        session.open_drawing(cadcraft_doc::Drawing::default(), "Layers", None);
+        let mut app = CadApp::new(session, crate::Services::default());
+        for i in 0..40 {
+            app.run("layer.new", json!({ "name": format!("Earlier{i:02}") })).unwrap();
+        }
+        let mut harness = manager_harness(app);
+        harness.get_by_label("All Used Layers").click();
+        harness.run();
+        harness.get_by_label("Search for layer").focus();
+        harness.run();
+        harness.get_by_label("Search for layer").type_text("no match");
+        harness.run();
+        assert_eq!(harness.get_by_label("Search for layer").value().as_deref(), Some("no match"));
+        harness.get_by_label("New Layer").click();
+        harness.run_steps(8);
+
+        let row = harness.get(by().role(egui::accesskit::Role::TextInput).value("Layer1")).rect();
+        let toolbar_bottom = harness.get_by_label("New Layer").rect().bottom();
+        let footer_top = harness.get(by().label_contains("Layers displayed:")).rect().top();
+        assert!(row.top() > toolbar_bottom && row.bottom() < footer_top, "new layer must appear inside the visible table");
+        assert!(!harness.get_by_label("Delete Layer").accesskit_node().is_disabled());
+        assert!(!harness.get_by_label("Set Current").accesskit_node().is_disabled());
+    }
+
+    #[test]
+    fn layer_actions_require_selection_and_explain_rejected_deletion() {
+        let mut session = cadcraft_engine::Session::new();
+        session.open_drawing(cadcraft_doc::Drawing::default(), "Layers", None);
+        let mut app = CadApp::new(session, crate::Services::default());
+        for name in ["ActiveLayer", "EmptyLayer"] {
+            app.run("layer.new", json!({ "name": name })).unwrap();
+        }
+        let mut harness = manager_harness(app);
+        assert!(harness.get_by_label("Delete Layer").accesskit_node().is_disabled());
+        assert!(harness.get_by_label("Set Current").accesskit_node().is_disabled());
+
+        harness.get_by_label("ActiveLayer").click();
+        harness.run();
+        harness.get_by_label("Set Current").click();
+        harness.run();
+        harness.get_by_label("Delete Layer").click();
+        harness.run();
+        harness.get_by_label("Could not delete layer (cannot delete layer 0, Defpoints or the current layer)");
+        assert!(harness.state().session.doc().unwrap().layer("ActiveLayer").is_some());
+
+        harness.get_by_label("All Used Layers").click();
+        harness.run();
+        assert!(harness.get_by_label("Delete Layer").accesskit_node().is_disabled());
+        assert!(harness.get_by_label("Set Current").accesskit_node().is_disabled());
+
+        harness.get_by_label("All").click();
+        harness.run();
+        harness.get_by_label("EmptyLayer").click();
+        harness.run();
+        harness.get_by_label("Delete Layer").click();
+        harness.run();
+        assert!(harness.state().session.doc().unwrap().layer("EmptyLayer").is_none());
+        assert!(harness.get_by_label("Delete Layer").accesskit_node().is_disabled());
+        assert!(harness.get_by_label("Set Current").accesskit_node().is_disabled());
     }
 
     /// Issue #29: just opening the dialog must not grow its window frame after frame.
@@ -878,14 +991,7 @@ mod tests {
         for i in 0..40 {
             app.run("layer.new", json!({ "name": format!("ResizeLayer{i:02}") })).unwrap();
         }
-        app.start("ui.dialog.layers");
-        let mut harness = Harness::builder().with_context_setup(crate::framework::install_headless).with_size(vec2(1600.0, 1000.0)).build_ui_state(
-            |ui, app: &mut CadApp| {
-                app.logic(&ui.ctx().clone());
-                app.ui(ui);
-            },
-            app,
-        );
+        let mut harness = manager_harness(app);
         harness.run_steps(6);
 
         let visible_layers = |h: &Harness<'_, CadApp>| {

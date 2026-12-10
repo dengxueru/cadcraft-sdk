@@ -668,7 +668,7 @@ fn inline_history(app: &CadApp, p: &Painter, canvas: Rect, bar: Rect) -> Vec<Arc
         job.wrap.max_rows = remaining;
         job.wrap.break_anywhere = remaining == 1;
         let format = TextFormat { line_height: Some(LINE_H), ..TextFormat::simple(crate::theme::small(), t.text_dim) };
-        job.append(line, 0.0, format);
+        job.append(&crate::i18n::command_history_line(line), 0.0, format);
         let galley = p.layout_job(job);
         remaining = remaining.saturating_sub(galley.rows.len());
         entries.push(galley);
@@ -873,7 +873,13 @@ fn history_window(app: &CadApp, ui: &mut egui::Ui, r: Rect) {
             for l in log.get(rows).into_iter().flatten() {
                 let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), LINE_H), Sense::hover());
                 let p = ui.painter().with_clip_rect(row.intersect(ui.clip_rect()));
-                p.text(pos2(row.left(), row.center().y), egui::Align2::LEFT_CENTER, l, crate::theme::small(), t.text_dim);
+                p.text(
+                    pos2(row.left(), row.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    crate::i18n::command_history_line(l),
+                    crate::theme::small(),
+                    t.text_dim,
+                );
             }
         },
     );

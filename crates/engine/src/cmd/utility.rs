@@ -1,6 +1,8 @@
 //! Utilities: CAL (expression calculator), FIND (find and replace text), MASSPROP, MEASUREGEOM.
 
-use cadcraft_doc::{EntityKind, Handle};
+use std::collections::HashMap;
+
+use cadcraft_doc::{Drawing, EntityKind, Handle, Insert, MAX_BLOCK_DEPTH, XrefStatus};
 use cadcraft_geom::{Segment, Vec2};
 use serde_json::{Value, json};
 
@@ -28,7 +30,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|_| Ok(Box::<PickM>::default())),
         CommandSpec::new("find", "Find...", run_find).menu(&["Edit", "Find..."]).params(
             "{find, replace?, matchCase?: bool, wholeWord?: bool, types?: [\"Text\", \"MText\", ...], handles?: [...]} → \
-                 {matches: [{handle, type, count, snippet, hit, hitLen}], total, message}",
+                 {matches: [{handle, type, count, snippet, hit, hitLen, readOnlyCount}], total, skipped, message}. \
+                 Text inside blocks and loaded external references is reported on the containing insertion and is read-only.",
         ),
         CommandSpec::new("measuregeom", "Measure Geometry", run_measuregeom)
             .params("{mode: distance|radius|angle|area|volume, ...}")
@@ -267,11 +270,110 @@ fn replace_in(text: &str, find: &str, rep: &str, case: bool, whole: bool) -> (St
     (out, n)
 }
 
+#[derive(Clone, Copy)]
+struct FindPattern<'a> {
+    text: &'a str,
+    case: bool,
+    whole: bool,
+}
+
+#[derive(Clone, Default)]
+struct FindHits {
+    count: u64,
+    snippet: Option<(String, usize, usize)>,
+}
+
+impl FindHits {
+    fn merge(&mut self, other: Self) {
+        self.count = self.count.saturating_add(other.count);
+        if self.snippet.is_none() {
+            self.snippet = other.snippet;
+        }
+    }
+}
+
+/// Search the same text fields for a direct object or a block member. Only direct objects
+/// may supply `replace`, since changing a definition would affect every reference to it.
+fn find_in_object(kind: &EntityKind, pattern: FindPattern<'_>, replace: Option<&str>) -> (FindHits, Option<EntityKind>) {
+    let mut hits = FindHits::default();
+    if !matches!(
+        kind,
+        EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::Insert(_) | EntityKind::Dimension(_) | EntityKind::MLeader(_) | EntityKind::Table(_)
+    ) {
+        return (hits, None);
+    }
+    let mut kind = kind.clone();
+    let mut apply = |text: &mut String| {
+        let (updated, count) = replace_in(text, pattern.text, replace.unwrap_or(pattern.text), pattern.case, pattern.whole);
+        if count > 0 {
+            hits.count = hits.count.saturating_add(count as u64);
+            if hits.snippet.is_none() {
+                hits.snippet = snippet_at(text, pattern.text, pattern.case, pattern.whole);
+            }
+            if replace.is_some() {
+                *text = updated;
+            }
+        }
+    };
+    match &mut kind {
+        EntityKind::Text(t) => apply(&mut t.value),
+        EntityKind::MText(t) => apply(&mut t.contents),
+        EntityKind::Insert(i) => i.attribs.iter_mut().for_each(|a| apply(&mut a.text.value)),
+        EntityKind::Dimension(dm) => apply(&mut dm.text),
+        EntityKind::MLeader(m) => {
+            if let Some(t) = &mut m.text {
+                apply(&mut t.contents);
+            }
+        }
+        EntityKind::Table(t) => t.cells.iter_mut().flatten().for_each(|c| apply(&mut c.text)),
+        _ => {}
+    }
+    let edited = (replace.is_some() && hits.count > 0).then_some(kind);
+    (hits, edited)
+}
+
+/// Only visit definitions reached through inserted references. Cache by definition and depth
+/// so shared or cyclic blocks cost at most one scan per depth, as with block bounds.
+fn find_in_block<'a>(
+    d: &'a Drawing,
+    insert: &Insert,
+    depth: usize,
+    pattern: FindPattern<'_>,
+    memo: &mut HashMap<(&'a str, usize), FindHits>,
+) -> FindHits {
+    if depth >= MAX_BLOCK_DEPTH || pattern.text.is_empty() {
+        return FindHits::default();
+    }
+    let Some(block) = d.block(&insert.block) else { return FindHits::default() };
+    if block.xref_path.is_some() && block.xref_status != XrefStatus::Loaded {
+        return FindHits::default();
+    }
+    let key = (block.name.as_str(), depth);
+    let mut hits = if let Some(hits) = memo.get(&key) {
+        hits.clone()
+    } else {
+        let mut hits = FindHits::default();
+        for entity in block.entities.iter() {
+            hits.merge(find_in_object(&entity.kind, pattern, None).0);
+            if let EntityKind::Insert(child) = &entity.kind {
+                hits.merge(find_in_block(d, child, depth + 1, pattern, memo));
+            }
+        }
+        memo.insert(key, hits.clone());
+        hits
+    };
+    let copies = u64::from(insert.rows.clamp(1, 10_000)) * u64::from(insert.cols.clamp(1, 10_000));
+    hits.count = hits.count.saturating_mul(copies);
+    hits
+}
+
 fn run_find(s: &mut Session, p: &Value) -> Result<Value> {
-    let find = str_param(p, "find").ok_or_else(|| bad("find", "`find` is required"))?.to_string();
-    let rep = str_param(p, "replace").map(str::to_string);
-    let case = bool_or(p, "matchCase", false);
-    let whole = bool_or(p, "wholeWord", false);
+    let pattern = FindPattern {
+        text: str_param(p, "find").ok_or_else(|| bad("find", "`find` is required"))?,
+        case: bool_or(p, "matchCase", false),
+        whole: bool_or(p, "wholeWord", false),
+    };
+    let rep = str_param(p, "replace");
     // Only the named object types, when the dialog narrows the search; `type_name()` is the same
     // name the result list shows, so a caller never has to guess the spelling.
     let types: Option<Vec<String>> =
@@ -285,8 +387,10 @@ fn run_find(s: &mut Session, p: &Value) -> Result<Value> {
         None => d.space(&space).map(|st| st.handles()).unwrap_or_default(),
     };
     let mut found: Vec<Value> = Vec::new();
-    let mut total = 0;
+    let mut total = 0u64;
+    let mut skipped = 0u64;
     let mut edits: Vec<(Handle, EntityKind)> = Vec::new();
+    let mut block_hits = HashMap::new();
     for h in hs {
         let Some(e) = d.entity(h) else { continue };
         if let Some(names) = &types
@@ -294,48 +398,30 @@ fn run_find(s: &mut Session, p: &Value) -> Result<Value> {
         {
             continue;
         }
-        let mut k = e.kind.clone();
-        let mut hits = 0;
-        // The first hit's surroundings, taken before a replacement rewrites the text.
-        let mut snippet: Option<(String, usize, usize)> = None;
-        let r = rep.as_deref().unwrap_or(&find);
-        let mut apply = |t: &mut String| {
-            let (nt, n) = replace_in(t, &find, r, case, whole);
-            if n > 0 {
-                hits += n;
-                if snippet.is_none() {
-                    snippet = snippet_at(t, &find, case, whole);
-                }
-                if rep.is_some() {
-                    *t = nt;
-                }
+        let (mut hits, edited) = find_in_object(&e.kind, pattern, rep);
+        let mut read_only = 0;
+        if let EntityKind::Insert(insert) = &e.kind {
+            let nested = find_in_block(d, insert, 0, pattern, &mut block_hits);
+            if rep.is_some() {
+                skipped = skipped.saturating_add(nested.count);
+            } else {
+                read_only = nested.count;
+                hits.merge(nested);
             }
-        };
-        match &mut k {
-            EntityKind::Text(t) => apply(&mut t.value),
-            EntityKind::MText(t) => apply(&mut t.contents),
-            EntityKind::Insert(i) => i.attribs.iter_mut().for_each(|a| apply(&mut a.text.value)),
-            EntityKind::Dimension(dm) => apply(&mut dm.text),
-            EntityKind::MLeader(m) => {
-                if let Some(t) = &mut m.text {
-                    apply(&mut t.contents)
-                }
-            }
-            EntityKind::Table(t) => t.cells.iter_mut().flatten().for_each(|c| apply(&mut c.text)),
-            _ => {}
         }
-        if hits > 0 {
-            total += hits;
-            let (text, at, len) = snippet.unwrap_or_default();
+        if hits.count > 0 {
+            total = total.saturating_add(hits.count);
+            let (text, at, len) = hits.snippet.unwrap_or_default();
             found.push(json!({
                 "handle": h.hex(),
                 "type": e.kind.type_name(),
-                "count": hits,
+                "count": hits.count,
                 "snippet": text,
                 "hit": at,
                 "hitLen": len,
+                "readOnlyCount": read_only,
             }));
-            if rep.is_some() {
+            if let Some(k) = edited {
                 edits.push((h, k));
             }
         }
@@ -355,9 +441,14 @@ fn run_find(s: &mut Session, p: &Value) -> Result<Value> {
         let sel: Vec<Handle> = found.iter().filter_map(|v| v["handle"].as_str().and_then(Handle::parse_hex)).collect();
         s.set_selection(sel);
     }
-    let msg =
-        if rep.is_some() { format!("{total} replacement(s) in {n} object(s)") } else { format!("{total} match(es) in {} object(s)", found.len()) };
-    Ok(json!({ "matches": found, "total": total, "message": msg }))
+    let msg = if rep.is_none() {
+        format!("{total} match(es) in {} object(s)", found.len())
+    } else if skipped > 0 {
+        format!("{total} replacement(s) in {n} object(s). {skipped} match(es) in block contents are read-only.")
+    } else {
+        format!("{total} replacement(s) in {n} object(s)")
+    };
+    Ok(json!({ "matches": found, "total": total, "skipped": skipped, "message": msg }))
 }
 
 // ---------------- MEASUREGEOM ----------------
@@ -647,6 +738,46 @@ mod tests {
         assert_eq!(replace_in("Bolt bolt BOLTS", "bolt", "Pin", false, true), ("Pin Pin BOLTS".to_string(), 2));
         assert_eq!(replace_in("aaa", "a", "b", true, false), ("bbb".to_string(), 3));
         assert_eq!(replace_in("x", "", "y", true, false).1, 0);
+    }
+
+    #[test]
+    fn find_reaches_text_in_a_block_nested_in_an_external_reference() {
+        use std::sync::Arc;
+
+        use cadcraft_doc::{Block, Entity, Space};
+
+        let mut s = Session::new();
+        let title = s.execute("text", &json!({ "at": [0, 0], "text": "物料清单 BOM" })).unwrap();
+        let title = Handle::parse_hex(title["handle"].as_str().unwrap()).unwrap();
+        let insert = |name: &str| EntityKind::Insert(Insert { block: name.into(), ..Insert::default() });
+        let doc = s.doc_mut().unwrap();
+        let mut detail = Block::new("Assembly Detail");
+        detail.entities.push(doc.remove_entity(title).unwrap().as_ref().clone());
+        let mut reference = Block::new("Assembly Reference");
+        reference.xref_path = Some("assembly.dxf".into());
+        reference.xref_status = XrefStatus::Loaded;
+        reference.entities.push(Entity::new(Handle(0x500), insert(&detail.name)));
+        let outer = doc.add(&Space::Model, Default::default(), insert(&reference.name)).unwrap();
+        for block in [detail, reference] {
+            doc.blocks.insert(block.name.clone(), Arc::new(block));
+        }
+
+        let search = json!({ "find": "物料清单", "wholeWord": false });
+        let result = s.execute("find", &search).unwrap();
+        assert_eq!(result["total"], 1);
+        let row = &result["matches"][0];
+        assert_eq!(row["handle"], outer.hex());
+        assert!(row["snippet"].as_str().unwrap().contains("物料清单"));
+        assert_eq!(row["readOnlyCount"], row["count"]);
+        assert_eq!(s.selection(), vec![outer]);
+        assert_eq!(s.execute("find", &json!({ "find": "Assembly Detail" })).unwrap()["total"], 0);
+
+        s.execute("text", &json!({ "at": [0, 5], "text": "物料清单" })).unwrap();
+        let result = s.execute("find", &json!({ "find": "物料清单", "replace": "材料表" })).unwrap();
+        assert_eq!(result["total"], 1);
+        assert_eq!(result["skipped"], 1);
+        assert_eq!(s.execute("find", &search).unwrap()["total"], 1);
+        assert_eq!(s.execute("find", &json!({ "find": "材料表" })).unwrap()["total"], 1);
     }
 
     /// `snippet_at` returns the whole text when the hit fills it, with the hit at offset 0.
