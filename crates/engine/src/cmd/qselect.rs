@@ -1,8 +1,10 @@
 //! QSELECT: build a selection set from an object type and a property filter
 //! (`property operator value`), and `qselect.info` for the Quick Select dialog.
 
+use std::collections::{BTreeMap, HashSet};
+
 use cadcraft_color::Color;
-use cadcraft_doc::{Drawing, Entity, Handle};
+use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, Space};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, bad, str_param};
@@ -57,11 +59,12 @@ fn norm(k: &str) -> String {
 }
 
 /// Flattened scalar properties of an entity: (display name, value).
-pub fn properties(d: &Drawing, e: &Entity) -> Vec<(String, Value)> {
-    let v = super::props::entity_props(d, e);
+fn properties(e: &Entity) -> Vec<(String, Value)> {
+    let v = super::props::entity_fields(e);
     let mut out: Vec<(String, Value)> = Vec::new();
+    let mut keys = HashSet::new();
     let mut push = |k: &str, val: &Value| {
-        if matches!(val, Value::String(_) | Value::Number(_) | Value::Bool(_)) && !out.iter().any(|(n, _)| norm(n) == norm(k)) {
+        if matches!(val, Value::String(_) | Value::Number(_) | Value::Bool(_)) && keys.insert(norm(k)) {
             out.push((k.to_string(), val.clone()));
         }
     };
@@ -72,7 +75,7 @@ pub fn properties(d: &Drawing, e: &Entity) -> Vec<(String, Value)> {
             }
         }
         for (k, x) in o {
-            if k != "geometry" && k != "bounds" {
+            if k != "geometry" {
                 push(k, x);
             }
         }
@@ -98,12 +101,12 @@ pub fn properties(d: &Drawing, e: &Entity) -> Vec<(String, Value)> {
     out
 }
 
-fn property(d: &Drawing, e: &Entity, name: &str) -> Option<Value> {
+fn property(e: &Entity, name: &str) -> Option<Value> {
     let n = norm(name);
     if n == "objecttype" {
         return Some(Value::String(e.kind.type_name().into()));
     }
-    properties(d, e).into_iter().find(|(k, _)| norm(k) == n).map(|(_, v)| v)
+    properties(e).into_iter().find(|(k, _)| norm(k) == n).map(|(_, v)| v)
 }
 
 /// Glob match, case-insensitive: `*` any run, `?` one character, `#` one digit.
@@ -219,18 +222,22 @@ fn type_matches(e: &Entity, ty: Option<&str>) -> bool {
     }
 }
 
+fn apply_to_selection(p: &Value) -> bool {
+    let apply = str_param(p, "applyTo").unwrap_or("drawing").to_ascii_lowercase();
+    apply.starts_with("sel") || apply == "current"
+}
+
+fn drawing_candidates<'a>(d: &'a Drawing, space: &Space) -> impl Iterator<Item = &'a Entity> {
+    d.space(space).into_iter().flat_map(|store| store.iter()).take(MAX_SCAN).map(AsRef::as_ref).filter(|e| !crate::select::kept_as_read(&e.kind))
+}
+
 /// The candidate objects: the whole edit space (without proxies, which no selection takes in), or
 /// the current selection.
 fn candidates(s: &Session, p: &Value) -> Result<Vec<Handle>> {
-    let apply = str_param(p, "applyTo").unwrap_or("drawing").to_ascii_lowercase();
-    if apply.starts_with("sel") || apply == "current" {
+    if apply_to_selection(p) {
         return Ok(s.selection());
     }
-    let space = s.space();
-    Ok(s.doc()?
-        .space(&space)
-        .map(|st| st.iter().take(MAX_SCAN).filter(|e| !crate::select::kept_as_read(&e.kind)).map(|e| e.handle).collect())
-        .unwrap_or_default())
+    Ok(drawing_candidates(s.doc()?, &s.space()).map(|e| e.handle).collect())
 }
 
 fn run_qselect(s: &mut Session, p: &Value) -> Result<Value> {
@@ -269,7 +276,7 @@ fn run_qselect(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(pr) = &prop {
             let v = value.clone().unwrap_or(Value::String("*".into()));
-            ok &= match property(d, e, pr) {
+            ok &= match property(e, pr) {
                 Some(pv) => compare(&pv, op.unwrap_or(Op::Eq), &v),
                 // A property the object doesn't have never matches (`!=` included, like QSELECT).
                 None => false,
@@ -300,30 +307,66 @@ fn run_qselect(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "selected": n, "handles": sel.iter().map(|h| h.hex()).collect::<Vec<_>>(), "message": format!("{n} item(s) selected") }))
 }
 
+/// These primitives have the same scalar keys for every object of their type, as long as their
+/// fields and derived properties are finite. Other kinds may have optional properties, so their
+/// keys must be read from each object.
+fn has_fixed_property_keys(e: &Entity) -> bool {
+    if !e.common.ltscale.is_finite() || !e.common.thickness.is_finite() {
+        return false;
+    }
+    match &e.kind {
+        EntityKind::Line(line) => line.a.is_finite() && line.b.is_finite() && line.a.xy().dist(line.b.xy()).is_finite(),
+        EntityKind::Point(point) => point.p.is_finite() && point.angle.is_finite(),
+        EntityKind::Circle(circle) => circle.center.is_finite() && (circle.radius * circle.radius * cadcraft_geom::PI).is_finite(),
+        EntityKind::Arc(arc) => {
+            let sweep = cadcraft_geom::ccw_sweep(arc.start, arc.end);
+            arc.center.is_finite() && arc.radius.is_finite() && arc.start.is_finite() && arc.end.is_finite() && (arc.radius * sweep).is_finite()
+        }
+        EntityKind::Ellipse(ellipse) => {
+            ellipse.center.is_finite()
+                && ellipse.major.is_finite()
+                && ellipse.ratio.is_finite()
+                && ellipse.start.is_finite()
+                && ellipse.end.is_finite()
+        }
+        EntityKind::Ray(ray) | EntityKind::XLine(ray) => ray.base.is_finite() && ray.dir.is_finite(),
+        _ => false,
+    }
+}
+
 fn run_info(s: &mut Session, p: &Value) -> Result<Value> {
-    let cands = candidates(s, p)?;
     let ty = str_param(p, "type");
     let d = s.doc()?;
-    let mut types: Vec<(String, usize)> = Vec::new();
+    let mut types = BTreeMap::<&str, usize>::new();
     let mut props: Vec<String> = Vec::new();
-    for h in &cands {
-        let Some(e) = d.entity(*h) else { continue };
-        let tn = e.kind.type_name();
-        match types.iter_mut().find(|(n, _)| n == tn) {
-            Some((_, c)) => *c += 1,
-            None => types.push((tn.to_string(), 1)),
-        }
-        if type_matches(e, ty) && props.len() < 200 {
-            for (k, _) in properties(d, e) {
+    let mut seen_fixed_types = HashSet::new();
+    let mut record = |e: &Entity| {
+        let name = e.kind.type_name();
+        *types.entry(name).or_default() += 1;
+        if props.len() < 200 && type_matches(e, ty) && (!has_fixed_property_keys(e) || seen_fixed_types.insert(name)) {
+            for (k, _) in properties(e) {
                 if k != "handle" && !props.contains(&k) {
                     props.push(k);
                 }
             }
         }
-    }
-    types.sort();
+    };
+    let count = if apply_to_selection(p) {
+        let selection = s.selection();
+        for e in selection.iter().filter_map(|h| d.entity(*h)) {
+            record(e);
+        }
+        selection.len()
+    } else {
+        let mut count = 0;
+        for e in drawing_candidates(d, &s.space()) {
+            count += 1;
+            record(e);
+        }
+        count
+    };
     Ok(json!({
-        "count": cands.len(),
+        "count": count,
         "types": types.iter().map(|(n, c)| json!({ "type": n, "count": c })).collect::<Vec<_>>(),
         "properties": props,
         "operators": ["=", "!=", ">", "<", "*"],
@@ -385,6 +428,37 @@ mod tests {
         let info = s.execute("qselect.info", &json!({ "type": "Circle" })).unwrap();
         assert_eq!(info["types"].as_array().unwrap().len(), 2);
         assert!(info["properties"].as_array().unwrap().iter().any(|p| p == "radius"));
+    }
+
+    #[test]
+    fn info_collects_properties_of_later_objects_with_the_same_type() {
+        let mut s = Session::new();
+        s.execute("pline", &json!({ "vertices": [[0, 0], [10, 0], [10, 10]] })).unwrap();
+        let open = s.doc().unwrap().model.iter().next().unwrap().handle;
+        s.execute("pline", &json!({ "vertices": [[20, 0], [30, 0], [30, 10]], "closed": true })).unwrap();
+        s.set_selection(vec![open]);
+
+        let selected = s.execute("qselect.info", &json!({ "applyTo": "selection" })).unwrap();
+        let drawing = s.execute("qselect.info", &json!({ "type": "LWPOLYLINE" })).unwrap();
+        assert!(!selected["properties"].as_array().unwrap().iter().any(|p| p == "area"));
+        assert!(drawing["properties"].as_array().unwrap().iter().any(|p| p == "area"));
+        assert!(drawing["count"].as_u64() > selected["count"].as_u64());
+        assert_eq!(drawing["types"][0]["count"], drawing["count"]);
+    }
+
+    #[test]
+    fn info_finds_finite_lengths_after_a_line_whose_length_overflows() {
+        let mut s = Session::new();
+        s.add_entity(EntityKind::Line(cadcraft_doc::Line {
+            a: cadcraft_geom::Vec3::new(-1e308, 0.0, 0.0),
+            b: cadcraft_geom::Vec3::new(1e308, 0.0, 0.0),
+        }))
+        .unwrap();
+        let first = s.execute("qselect.info", &json!({})).unwrap();
+        s.execute("line", &json!({ "points": [[0, 0], [3, 4]] })).unwrap();
+        let both = s.execute("qselect.info", &json!({})).unwrap();
+        assert!(!first["properties"].as_array().unwrap().iter().any(|p| p == "length"));
+        assert!(both["properties"].as_array().unwrap().iter().any(|p| p == "length"));
     }
 
     #[test]

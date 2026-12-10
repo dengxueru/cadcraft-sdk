@@ -106,7 +106,7 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-pub(super) fn entity_props(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity) -> Value {
+pub(super) fn entity_fields(e: &cadcraft_doc::Entity) -> Value {
     let mut v = json!({
         "handle": e.handle.hex(),
         "type": e.kind.type_name(),
@@ -125,13 +125,8 @@ pub(super) fn entity_props(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity) 
         o.insert("annotative".into(), json!(cadcraft_doc::is_annotative(e)));
         o.insert("annotativeScales".into(), json!(e.common.anno_scales.iter().map(|s| s.name.clone()).collect::<Vec<_>>()));
     }
-    let geo = serde_json::to_value(&e.kind).unwrap_or(Value::Null);
-    if let (Some(o), Some(g)) = (v.as_object_mut(), geo.as_object()) {
-        o.insert("geometry".into(), Value::Object(g.clone()));
-        let b = cadcraft_doc::entity_bounds(d, e, 0);
-        if !b.is_empty() {
-            o.insert("bounds".into(), json!([[b.min.x, b.min.y], [b.max.x, b.max.y]]));
-        }
+    if let (Some(o), Ok(Value::Object(geometry))) = (v.as_object_mut(), serde_json::to_value(&e.kind)) {
+        o.insert("geometry".into(), Value::Object(geometry));
         match &e.kind {
             EntityKind::Line(l) => {
                 o.insert("length".into(), json!(l.a.xy().dist(l.b.xy())));
@@ -157,6 +152,17 @@ pub(super) fn entity_props(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity) 
         }
     }
     v
+}
+
+fn entity_props(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity) -> Value {
+    let mut fields = entity_fields(e);
+    if let Some(object) = fields.as_object_mut().filter(|o| o.contains_key("geometry")) {
+        let b = cadcraft_doc::entity_bounds(d, e, 0);
+        if !b.is_empty() {
+            object.insert("bounds".into(), json!([[b.min.x, b.min.y], [b.max.x, b.max.y]]));
+        }
+    }
+    fields
 }
 
 fn run_get(s: &mut Session, p: &Value) -> Result<Value> {
