@@ -1,8 +1,10 @@
 //! The Blocks palette: BLOCKSPALETTE opens it, it lists the drawing's blocks, a click
 //! starts INSERT for the block, and the options settle the scale and rotation prompts.
 
+use std::{cell::RefCell, rc::Rc};
+
 use cadcraft_engine::Session;
-use cadcraft_ui_egui::{CadApp, Services, docking::Panel};
+use cadcraft_ui_egui::{CadApp, Pick, Services, docking::Panel};
 use egui::vec2;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -282,6 +284,7 @@ fn wait_for(h: &mut Harness<'static, CadApp>, label: &str) {
 /// The whole life of a library: added, read in the background, refreshed, placed from, removed.
 #[test]
 fn a_library_is_added_listed_placed_and_removed() {
+    type Reply = Box<dyn FnOnce(Option<String>) + Send>;
     use cadcraft_engine::cmd::file::{IoHooks, set_io};
     set_io(IoHooks { read: read_library, write: |_, _| Err("no writer in this test".into()), plot: None });
     // No settings folder: the real library list is never written.
@@ -290,18 +293,35 @@ fn a_library_is_added_listed_placed_and_removed() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("valves.dxf");
     std::fs::write(&file, b"x").unwrap();
+    let picker: Rc<RefCell<Option<(Pick, Reply)>>> = Rc::default();
+    let host = Rc::clone(&picker);
     let mut app = drawing();
+    // An embedded host supplies the asynchronous picker; the synchronous one only advertises it.
+    app.services.pick_open = Some(Box::new(|| None));
+    app.services.start_pick = Some(Box::new(move |pick, reply| *host.borrow_mut() = Some((pick, reply))));
     app.run("ui.dock", json!({ "operation": "close", "panel": "properties" })).unwrap();
-    app.run("blocklibraries", json!({ "op": "add", "path": file.to_string_lossy() })).unwrap();
     app.cmdline("BLOCKSPALETTE");
     app.ui.in_window_menu = false;
     let mut h = harness(app);
 
-    // The Libraries tab lists the library; choosing it shows its blocks.
+    // Open Library asks the host for a single drawing. Cancelling leaves the library list empty.
     h.get_by_label("Libraries").click();
     h.run_steps(3);
-    h.get_by_label("valves.dxf").click();
+    h.get_by_label("Open Library...").click();
     h.run_steps(2);
+    let (pick, reply) = picker.borrow_mut().take().expect("Open Library asked the host");
+    assert_eq!(pick, Pick::Open);
+    reply(None);
+    h.run_steps(2);
+    assert!(h.query_by_label("valves.dxf").is_none());
+
+    // A chosen file appears in the list and becomes the active library without another click.
+    h.get_by_label("Open Library...").click();
+    h.run_steps(2);
+    let (_, reply) = picker.borrow_mut().take().expect("the picker can be reopened after cancelling");
+    reply(Some(file.to_string_lossy().into_owned()));
+    h.run_steps(2);
+    h.get_by_label("valves.dxf");
     // The palette goes on drawing while the file is read, and says so.
     h.get_by_label("Reading the library...");
     assert!(h.get_by_label("Refresh").accesskit_node().is_disabled());

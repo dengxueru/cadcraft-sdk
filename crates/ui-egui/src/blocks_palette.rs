@@ -938,9 +938,21 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
             }
         }
         Some(Act::PickLibrary) => {
-            if let Some(path) = app.services.pick_open.as_ref().and_then(|f| f()) {
-                add_library(app, &mut st, &path);
+            // A desktop picker may answer here, or an embedded host may answer in a later frame.
+            ui.data_mut(|d| d.insert_temp(state_id, st));
+            let ctx = ui.ctx().clone();
+            if app
+                .pick_then_open(crate::Pick::Open, move |app, path| {
+                    let mut st = ctx.data(|d| d.get_temp(state_id)).unwrap_or_default();
+                    add_library(app, &mut st, &path);
+                    ctx.data_mut(|d| d.insert_temp(state_id, st));
+                    Ok(Value::Null)
+                })
+                .is_none()
+            {
+                app.set_status(crate::tl!("The file dialog could not be shown."));
             }
+            return;
         }
         Some(Act::AddLibrary(path)) => add_library(app, &mut st, &path),
         Some(Act::RemoveLibrary(path)) => {
