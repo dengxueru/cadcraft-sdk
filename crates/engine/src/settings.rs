@@ -195,7 +195,7 @@ impl Default for Settings {
             qpmode: false,
             highlight: true,
             selectioneffect: 1,
-            selectionpreview: 3,
+            selectionpreview: 2,
             previeweffect: 2,
             previewfilter: 3,
             grips: 1,

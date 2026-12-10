@@ -1,4 +1,4 @@
-//! Windows only: embed the app icon and version info into `cadcraft.exe`. Elsewhere a no-op.
+//! Configure the macOS allocator and embed Windows app resources.
 //!
 //! The build channel comes from `CADCRAFT_BUILD_CHANNEL`: `nightly-v1` compiles a Nightly build
 //! with its own icon and version, `stable`/unset is the stable build, and anything else is refused
@@ -44,7 +44,11 @@ fn main() {
     };
     println!("cargo:rustc-env=CADCRAFT_BUILT_VERSION={built_version}");
 
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS");
+    if target_os.as_deref() == Ok("macos") {
+        configure_macos_allocator();
+    }
+    if target_os.as_deref() != Ok("windows") {
         return;
     }
     let mut res = winresource::WindowsResource::new();
@@ -65,5 +69,20 @@ fn main() {
             std::process::exit(1);
         }
         println!("cargo:warning=cadcraft.exe built without icon/version resources: {e}");
+    }
+}
+
+fn configure_macos_allocator() {
+    println!("cargo:rerun-if-changed=allocator_config.c");
+    let Some(include) = std::env::var_os("DEP_MIMALLOC_INCLUDE_DIR") else {
+        eprintln!("libmimalloc-sys did not provide its include directory");
+        std::process::exit(1);
+    };
+    // The archive has only a native initializer, so the linker must load it without a symbol reference.
+    if let Err(error) =
+        cc::Build::new().file("allocator_config.c").include(include).link_lib_modifier("+whole-archive").try_compile("cadcraft_allocator_config")
+    {
+        eprintln!("building the macOS allocator initializer failed: {error}");
+        std::process::exit(1);
     }
 }

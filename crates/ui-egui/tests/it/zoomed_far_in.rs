@@ -21,6 +21,7 @@ fn frame(app: &mut CadApp, ctx: &egui::Context, events: Vec<egui::Event>) -> usi
 #[test]
 fn zooming_far_in_on_a_hovered_line_paints_what_shows() {
     let mut app = CadApp::new(Session::new(), Services::default());
+    app.run("setvar", json!({"name": "SELECTIONPREVIEW", "value": 1})).unwrap();
     app.run("circle", json!({"center": [50, 50], "radius": 20})).unwrap();
     app.run("line", json!({"points": [[0, 0], [100, 100]]})).unwrap();
     app.run("line", json!({"points": [[0, 100], [100, 0]]})).unwrap();

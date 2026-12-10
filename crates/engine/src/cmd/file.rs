@@ -560,7 +560,11 @@ fn run_close(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.cancel();
     s.docs.remove(i);
+    crate::spatial::clear_cache();
     s.lisp_forget_closed();
+    if s.docs.is_empty() {
+        cadcraft_fonts::ttf::release_unused_fallback_fonts();
+    }
     if i < s.active {
         // An earlier drawing went away: the active one shifted down by one.
         s.active -= 1;
@@ -575,7 +579,11 @@ fn run_close(s: &mut Session, p: &Value) -> Result<Value> {
 /// `closeall`: cancel the running command, remove every drawing, reset the active index to 0 and bump the document epoch.
 fn run_closeall(s: &mut Session, _p: &Value) -> Result<Value> {
     s.cancel();
-    s.docs.clear();
+    if !s.docs.is_empty() {
+        s.docs.clear();
+        crate::spatial::clear_cache();
+        cadcraft_fonts::ttf::release_unused_fallback_fonts();
+    }
     s.lisp_forget_closed();
     s.active = 0;
     s.bump_doc_epoch();

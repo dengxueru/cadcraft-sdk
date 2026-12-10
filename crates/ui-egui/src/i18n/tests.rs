@@ -445,6 +445,26 @@ fn render(app: &mut CadApp, ctx: &egui::Context) -> String {
     text
 }
 
+#[test]
+fn print_and_page_setup_put_their_controls_in_the_interface_language() {
+    let mut app = CadApp::new(Session::new(), Services::default());
+    let ctx = egui::Context::default();
+    let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 760.0))), ..Default::default() };
+    for (dialog, title, text) in [("plot", "打印", "确定"), ("pagesetup", "页面设置管理器", "Layout1 的页面设置")] {
+        let mut open = true;
+        for step in 0..2 {
+            let mut out = ctx.run_ui(input.clone(), |ui| with_language("zh", || crate::managers::dialog(&mut app, ui.ctx(), dialog, &mut open)));
+            out.textures_delta.clear();
+            if step == 1 {
+                let shown = painted_text(&out.shapes);
+                for label in [title, text, "打印机/绘图仪", "图纸尺寸", "打印区域", "打印样式表"] {
+                    assert!(shown.lines().any(|line| line == label), "{dialog}: missing {label:?} in {shown:?}");
+                }
+            }
+        }
+    }
+}
+
 /// The command line in the window draws a prompt's keywords itself; it puts the same words before
 /// them as the engine's prompt text: " [" after a prompt for an option ("Enter an option [?/Make/…")
 /// and after a question ("Fix any errors detected? [Yes/No]"), " or [" where the keywords are
@@ -459,18 +479,18 @@ fn the_command_line_says_or_before_keywords_as_the_prompt_does() {
         app.logic(&ctx);
         app.session.cmdline("-layer").unwrap();
         let text = render(&mut app, &ctx);
-        let option = format!("\n{}\n [\n", tr(lang, "Enter an option"));
+        let option = format!("{} [", tr(lang, "Enter an option"));
         assert!(text.contains(&option), "{lang}: {option:?} in {text:?}");
         app.session.cancel();
         app.session.cmdline("line").unwrap();
         app.session.cmdline("0,0").unwrap();
         let text = render(&mut app, &ctx);
-        let besides = format!("\n{}\n{}\n", tr(lang, "Specify next point"), tr(lang, " or ["));
+        let besides = format!("{}{}", tr(lang, "Specify next point"), tr(lang, " or ["));
         assert!(text.contains(&besides), "{lang}: {besides:?} in {text:?}");
         app.session.cancel();
         app.session.cmdline("audit").unwrap();
         let text = render(&mut app, &ctx);
-        let question = format!("\n{}\n [\n", tr(lang, "Fix any errors detected?"));
+        let question = format!("{} [", tr(lang, "Fix any errors detected?"));
         assert!(text.contains(&question), "{lang}: {question:?} in {text:?}");
     }
 }

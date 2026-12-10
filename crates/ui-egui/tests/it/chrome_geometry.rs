@@ -50,6 +50,57 @@ fn visible_text(shape: &Shape, clip: Rect, result: &mut Vec<(String, Rect)>) {
     }
 }
 
+#[test]
+fn long_layer_name_keeps_the_other_columns_visible() {
+    let name = "Mechanical-Assembly_Interior-Partitions_Dimensions_and-Equipment-Schedules";
+    let description = "Notes";
+    let mut h = harness(1600.0, 1000.0, 1.0, false);
+    h.state_mut().run("layer.new", serde_json::json!({ "name": name, "description": description })).unwrap();
+    h.state_mut().run("ui.dialog.layers", serde_json::Value::Null).unwrap();
+    h.run_steps(5);
+
+    let mut texts = Vec::new();
+    for shape in &h.output().shapes {
+        visible_text(&shape.shape, shape.clip_rect, &mut texts);
+    }
+    let (_, name_rect) = texts.iter().find(|(text, _)| text == name).expect("the long name is drawn in the layer table");
+    let control = h
+        .get_all_by_role_and_label(egui::accesskit::Role::Button, "On/Off")
+        .map(|node| node.rect())
+        .find(|rect| rect.y_range().contains(name_rect.center().y))
+        .expect("the same row has a visibility control");
+    assert!(name_rect.right() < control.left(), "layer name {name_rect:?} overlaps visibility control {control:?}");
+    for label in ["Transparency", "New VP Freeze", "Description"] {
+        assert!(texts.iter().any(|(text, _)| text == label), "{label} must remain visible alongside the long name");
+    }
+    assert!(
+        h.output().shapes.iter().any(|entry| {
+            matches!(&entry.shape, Shape::Text(text)
+                if text.galley.text() == description && entry.clip_rect.contains_rect(text.visual_bounding_rect()))
+        }),
+        "the full layer description stays visible"
+    );
+
+    let name_bounds = *name_rect;
+    let full_name_visible = |h: &Harness<'_, CadApp>| {
+        let mut texts = Vec::new();
+        for shape in &h.output().shapes {
+            visible_text(&shape.shape, shape.clip_rect, &mut texts);
+        }
+        texts.iter().any(|(text, rect)| text == name && rect.width() > name_bounds.width())
+    };
+    h.hover_at(name_bounds.center());
+    h.run_steps(60);
+    assert!(full_name_visible(&h), "hovering over the name reveals its full text");
+
+    h.event(egui::Event::PointerGone);
+    h.run_steps(12);
+    assert!(!full_name_visible(&h), "the hover tooltip closes when the pointer leaves");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, name).focus();
+    h.run_steps(3);
+    assert!(full_name_visible(&h), "focusing the name reveals its full text");
+}
+
 fn check_status_labels_case(width: f32, height: f32, scale: f32, message: bool, overlaps: &mut Vec<String>) {
     let mut h = harness(width, height, scale, message);
     if let Ok(directory) = std::env::var("CRAFT_UI_VISUAL_DIR") {

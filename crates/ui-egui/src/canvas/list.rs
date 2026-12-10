@@ -81,6 +81,7 @@ pub(super) fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], c
         app.canvas.vp.key = None;
     }
     let Ok(st) = app.session.state() else { return };
+    app.canvas.set_cached_drawing(Some(st.uid));
     // Rebuild when the drawing changes, the zoom moves by more than 2x (tessellation band) or a
     // view leaves the area the list was built for.
     let band = |px: f64| px.max(1e-300).log2().floor() as i32;

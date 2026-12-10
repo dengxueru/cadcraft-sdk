@@ -44,6 +44,8 @@ struct Pyramid {
 #[derive(Clone, Default)]
 struct Textures(Arc<Mutex<HashMap<usize, Pyramid>>>);
 
+const TEXTURES_KEY: &str = "cadcraft-raster-textures";
+
 /// `rgba` (`width` x `height`) at half the size, each pixel the average of up to four.
 fn halved(rgba: &[u8], width: usize, height: usize) -> Option<(Vec<u8>, usize, usize)> {
     let (w, h) = (width.div_ceil(2), height.div_ceil(2));
@@ -160,9 +162,7 @@ fn axis_rect(outline: &[Vec2]) -> Option<Bounds2> {
 pub(super) fn draw(p: &egui::Painter, xf: &Xf, list: &DisplayList) {
     // Pyramids whose pixels are gone (drawing closed, image undone) go, also when the list has
     // no images left to draw.
-    if let Ok(mut pyramids) = textures(p.ctx()).0.lock() {
-        pyramids.retain(|_, pyramid| pyramid.pixels.strong_count() > 0);
-    }
+    prune_unused(p.ctx());
     if list.images.is_empty() {
         return;
     }
@@ -179,7 +179,26 @@ pub(super) fn draw(p: &egui::Painter, xf: &Xf, list: &DisplayList) {
 
 /// The image tiles uploaded so far, kept between frames.
 fn textures(ctx: &egui::Context) -> Textures {
-    ctx.data_mut(|d| d.get_temp_mut_or_default::<Textures>(egui::Id::unique("cadcraft-raster-textures")).clone())
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Textures>(egui::Id::unique(TEXTURES_KEY)).clone())
+}
+
+fn prune_unused(ctx: &egui::Context) {
+    if let Some(textures) = ctx.data(|d| d.get_temp::<Textures>(egui::Id::unique(TEXTURES_KEY)))
+        && let Ok(mut pyramids) = textures.0.lock()
+    {
+        pyramids.retain(|_, pyramid| pyramid.pixels.strong_count() > 0);
+    }
+}
+
+/// Also retire tiles when the Start page or a hidden window skips drawing the canvas.
+pub(super) fn release_closed(ctx: &egui::Context, no_drawings: bool) {
+    if no_drawings {
+        // A cancelled rebuild can still be holding a raster briefly after the last document
+        // closes. All its tiles can go now, regardless of the worker's progress.
+        drop(ctx.data_mut(|d| d.remove_temp::<Textures>(egui::Id::unique(TEXTURES_KEY))));
+    } else {
+        prune_unused(ctx);
+    }
 }
 
 /// Draw one image as textured meshes, one per tile on screen: its rectangle, or the outline it is
@@ -504,6 +523,35 @@ mod tests {
         drop(next);
         frame(&DisplayList::default());
         assert_eq!(count(&ctx), 0);
+    }
+
+    #[test]
+    fn closing_the_last_drawing_frees_a_tile_without_drawing_a_canvas() {
+        let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
+        let mut app = crate::CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+        let list = list(|_| {});
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(100.0, 100.0));
+        let xf = Xf { rect, center: v(5.0, 5.0), scale: 10.0, twist: 0.0 };
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| {
+            let painter = ui.ctx().layer_painter(egui::LayerId::background()).with_clip_rect(rect);
+            draw(&painter, &xf, &list);
+        });
+        let tile_id = meshes(&out.shapes)[0].1.texture_id;
+        let uploaded = out.textures_delta.set.iter().any(|(id, _)| *id == tile_id);
+        out.textures_delta.clear();
+        assert!(uploaded);
+
+        let released_tile = |app: &mut crate::CadApp| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| app.logic(ui.ctx()));
+            let released = out.textures_delta.free.contains(&tile_id);
+            out.textures_delta.clear();
+            released
+        };
+        assert!(!released_tile(&mut app));
+        app.run("closeall", serde_json::json!({})).unwrap();
+        // The list still owns the raster, as a cancelled worker could. The tile no longer needs it.
+        assert!(released_tile(&mut app));
     }
 
     /// A known limit, kept visible here: on screen images are painted first, so they lie under

@@ -133,6 +133,7 @@ fn a_selected_object_the_viewport_does_not_draw_paints_no_grips() {
 #[test]
 fn the_cursor_highlights_the_object_the_viewport_draws() {
     let Sheet { mut app, shown, hidden, a, b } = sheet();
+    app.run("setvar", json!({"name": "SELECTIONPREVIEW", "value": 1})).unwrap();
     let ctx = egui::Context::default();
     cadcraft_ui_egui::framework::install_headless(&ctx);
     painted_grips(&mut app, &ctx);
@@ -153,6 +154,7 @@ fn the_cursor_highlights_the_object_the_viewport_draws() {
 #[test]
 fn the_highlight_follows_the_frozen_layers_under_a_resting_pointer() {
     let Sheet { mut app, shown, hidden, a: _, b } = sheet();
+    app.run("setvar", json!({"name": "SELECTIONPREVIEW", "value": 1})).unwrap();
     let ctx = egui::Context::default();
     cadcraft_ui_egui::framework::install_headless(&ctx);
     painted_grips(&mut app, &ctx);

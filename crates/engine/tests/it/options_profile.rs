@@ -67,9 +67,8 @@ fn getvar(s: &mut Session, name: &str) -> serde_json::Value {
 #[test]
 fn selection_highlight_variables() {
     let mut s = Session::new();
-    // AutoCAD's defaults: highlighted, the colour effect, preview with and without a command,
-    // the preview dashed and thicker.
-    for (name, v) in [("HIGHLIGHT", 1), ("SELECTIONEFFECT", 1), ("SELECTIONPREVIEW", 3), ("PREVIEWEFFECT", 2)] {
+    // The default preview shows only when a command asks for objects.
+    for (name, v) in [("HIGHLIGHT", 1), ("SELECTIONEFFECT", 1), ("SELECTIONPREVIEW", 2), ("PREVIEWEFFECT", 2)] {
         assert_eq!(getvar(&mut s, name), json!(v), "{name}");
     }
     s.execute("setvar", &json!({"name": "HIGHLIGHT", "value": 0})).unwrap();
@@ -98,6 +97,7 @@ fn selection_highlight_variables() {
 fn selection_preview_follows_its_bits() {
     let mut s = Session::new();
     s.settings.pickfirst = true;
+    assert!(!s.previews_selection(), "an idle pointer does not highlight by default");
     s.settings.selectionpreview = 3;
     assert!(s.previews_selection(), "no command, bit 1");
     s.settings.selectionpreview = 2;

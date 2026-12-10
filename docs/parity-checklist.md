@@ -1,10 +1,10 @@
 # Parity checklist
 
-> **Generated:** 2026-11-27 by `cargo xtask parity`. Do not edit by hand.
+> **Generated:** 2026-12-10 by `cargo xtask parity`. Do not edit by hand.
 
 Menu-breadth parity: a reference menu item counts as covered when a CADCraft command is registered under the same menu label. It measures breadth, not depth; see [target-app-parity.md](target-app-parity.md) for the weighted assessment.
 
-**Menu breadth: 306 / 491 items (62%)** · 482 registered commands.
+**Menu breadth: 305 / 491 items (62%)** · 482 registered commands.
 
 | Menu | Items | Covered | % |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Menu-breadth parity: a reference menu item counts as covered when a CADCraft com
 | Edit | 13 | 12 | 92% |
 | View | 75 | 38 | 51% |
 | Insert | 11 | 5 | 45% |
-| Format | 27 | 26 | 96% |
+| Format | 27 | 25 | 93% |
 | Tools | 85 | 71 | 84% |
 | Draw | 87 | 56 | 64% |
 | Dimension | 28 | 28 | 100% |
@@ -20,7 +20,7 @@ Menu-breadth parity: a reference menu item counts as covered when a CADCraft com
 | Window | 22 | 3 | 14% |
 | Help | 8 | 0 | 0% |
 
-**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 306 yes, 185 no (window 32, os 6, engine-gap 147), 0 partial, 0 unknown.**
+**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 305 yes, 185 no (window 32, os 6, engine-gap 147), 1 partial, 0 unknown.**
 
 A covered item is `headless: yes`: the command that covers it is in the engine registry that `cadcraft-cli` and the MCP server load. An item not covered carries its hand mark from `HEADLESS` in `xtask/src/parity.rs`, or `unknown`.
 
@@ -79,6 +79,7 @@ A covered item is `headless: yes`: the command that covers it is in the engine r
 - Insert > Layout > Layout from Template...: headless: no, reach: engine-gap (layouts could be created by a command)
 - Insert > ACIS File...: headless: no, reach: engine-gap (the import could be a command)
 - Insert > Drawing Exchange Binary...: headless: no, reach: engine-gap (the import could be a command)
+- Format > Layer States Manager...: headless: partial, reach: window (the dialog needs a window, and commands can list, save, restore, rename and delete states)
 - Format > Transparency: headless: no, reach: engine-gap (transparency could be set by a command)
 - Tools > Spelling: headless: no, reach: engine-gap (a spell check could be a command)
 - Tools > Update Fields: headless: no, reach: engine-gap (updating fields could be a command)

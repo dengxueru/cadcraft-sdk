@@ -31,6 +31,7 @@ chrono = { workspace = true }
 ron = "0.12"
 
 [build-dependencies]
+cc = "1"
 winresource = "0.1"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
@@ -45,6 +46,8 @@ rfd = { workspace = true }
 sys-locale = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libmimalloc-sys = { version = "0.1.49", default-features = false }
+mimalloc = { version = "0.1.52", default-features = false }
 muda = { version = "0.21", default-features = false }
 # Quit CADCraft as a close request of the main window, so the unsaved-changes question runs (#2157).
 craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "8fa4db64a9bb943520259ea95331a303ba788f21", features = ["ui"] }

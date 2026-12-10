@@ -55,6 +55,15 @@ pub(super) struct VpContent {
 }
 
 impl VpContent {
+    pub(super) fn clear_geometry(&mut self) {
+        self.key = None;
+        self.list = DisplayList::default();
+        self.motion = None;
+        self.mesh_key = None;
+        self.mask_key = None;
+        crate::gpu::discard_pending(&[&self.mesh_slot, &self.mask_slot]);
+    }
+
     /// Where the contents are on paper at the viewport's current view.
     pub(super) fn paper_bounds(&self) -> Option<Bounds2> {
         let (k, b) = self.motion?;
@@ -284,6 +293,11 @@ pub(super) struct VpHighlight {
 }
 
 impl VpHighlight {
+    pub(super) fn clear_geometry(&mut self) {
+        self.key = None;
+        self.list = DisplayList::default();
+    }
+
     pub(super) fn update(&mut self, st: &cadcraft_engine::DocState, handles: &[Handle], scale: f64) {
         let tolerance = viewport_highlight_tolerance(scale);
         let key = {
@@ -317,13 +331,17 @@ pub(super) struct HoverPart {
 }
 
 impl HoverPart {
+    pub(super) fn clear_geometry(&mut self) {
+        self.key = None;
+        self.list = None;
+    }
+
     /// What a running command will change wherever the cursor is (TRIM's Fence and Crossing,
     /// [`cadcraft_engine::Session::highlight_all`]) comes first; otherwise the part of the object
     /// under the cursor ([`cadcraft_engine::Session::highlight`]).
     pub(super) fn update(&mut self, session: &cadcraft_engine::Session, hover: Option<Handle>, cursor: Option<Vec2>, scale: f64) {
         let (Some(c), Ok(st)) = (cursor, session.state()) else {
-            self.key = None;
-            self.list = None;
+            self.clear_geometry();
             return;
         };
         let key = {

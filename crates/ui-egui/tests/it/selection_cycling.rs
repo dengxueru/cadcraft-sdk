@@ -73,18 +73,23 @@ fn with_selectioncycling_0_a_click_picks_the_top_object() {
 
 #[test]
 fn shift_space_steps_the_highlight_and_a_click_picks_it() {
-    // Selection cycling off (AutoCAD's initial -2): Shift+Space works as its temporary override.
-    let (mut h, hs) = harness(-2);
-    let at = overlap(&h);
-    h.event(egui::Event::PointerMoved(at));
-    h.run_steps(2);
-    assert_eq!(h.state().canvas.hover, Some(hs[1]));
-    h.event(egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::SHIFT });
-    h.event(egui::Event::Text(" ".into()));
-    h.run_steps(2);
-    assert_eq!(h.state().canvas.hover, Some(hs[0]), "Shift+Space highlights the line underneath");
-    click(&mut h, at);
-    assert_eq!(h.state().session.selection(), vec![hs[0]]);
+    // Shift+Space temporarily overrides disabled selection cycling, with or without idle preview.
+    for idle_preview in [false, true] {
+        let (mut h, hs) = harness(-2);
+        if idle_preview {
+            h.state_mut().run("setvar", json!({ "name": "SELECTIONPREVIEW", "value": 3 })).unwrap();
+        }
+        let at = overlap(&h);
+        h.event(egui::Event::PointerMoved(at));
+        h.run_steps(2);
+        assert_eq!(h.state().canvas.hover, idle_preview.then_some(hs[1]));
+        h.event(egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::SHIFT });
+        h.event(egui::Event::Text(" ".into()));
+        h.run_steps(2);
+        assert_eq!(h.state().canvas.hover, Some(hs[0]), "Shift+Space highlights the line underneath");
+        click(&mut h, at);
+        assert_eq!(h.state().session.selection(), vec![hs[0]]);
+    }
 }
 
 fn type_line(h: &mut Harness<'static, CadApp>, text: &str) {

@@ -471,7 +471,7 @@ impl CadApp {
     /// workspace file (panels, command line) do not already keep.
     pub fn profile_json(&self) -> String {
         json!({
-            "version": 1,
+            "version": 2,
             "sysvars": cadcraft_engine::cmd::options::profile(&self.session),
             "aliases": cadcraft_engine::cmd::file::alias_profile(),
             "systemCursor": self.ui.system_cursor,
@@ -495,7 +495,14 @@ impl CadApp {
         if json.len() > MAX_PROFILE_BYTES {
             return;
         }
-        let Ok(v) = serde_json::from_str::<Value>(json) else { return };
+        let Ok(mut v) = serde_json::from_str::<Value>(json) else { return };
+        // Version 1 saved the old default, including when the user never touched this option.
+        if v.get("version").and_then(Value::as_u64) == Some(1)
+            && let Some(preview) = v.pointer_mut("/sysvars/SELECTIONPREVIEW")
+            && preview.as_u64() == Some(3)
+        {
+            *preview = json!(2);
+        }
         if let Some(vars) = v.get("sysvars") {
             cadcraft_engine::cmd::options::restore(&mut self.session, vars);
         }

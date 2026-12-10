@@ -310,8 +310,8 @@ struct Fallback {
     bytes: usize,
     /// Faces of the loaded candidates, in candidate order.
     faces: Vec<Face>,
-    /// Character → index in `faces` (None: nothing covers it).
-    by_char: HashMap<char, Option<usize>>,
+    /// Character → chosen face (None: nothing covers it). Answers outlive the search candidates.
+    by_char: HashMap<char, Option<Face>>,
 }
 
 /// Where a font file's bytes come from.
@@ -322,8 +322,9 @@ enum Source {
     Static(&'static [u8]),
 }
 
+static DB: OnceLock<Mutex<Db>> = OnceLock::new();
+
 fn lock() -> MutexGuard<'static, Db> {
-    static DB: OnceLock<Mutex<Db>> = OnceLock::new();
     let mut g = DB.get_or_init(|| Mutex::new(Db::default())).lock().unwrap_or_else(PoisonError::into_inner);
     if !g.scanned {
         g.scanned = true;
@@ -506,6 +507,14 @@ pub fn rescan() {
     crate::shx::set_font_dirs(shx_dirs(&user_dirs()));
 }
 
+/// Release unused fallback candidates after the last drawing closes. This keeps registered
+/// fonts and the bytes of any face still in use, including by another session.
+pub fn release_unused_fallback_fonts() {
+    if let Some(db) = DB.get() {
+        db.lock().unwrap_or_else(PoisonError::into_inner).release_unused_fallback_fonts();
+    }
+}
+
 /// Whether folder `d` is read for the first time (by its real path: a link to a folder already
 /// read, or a circle of links, is not read again).
 #[cfg(not(target_arch = "wasm32"))]
@@ -621,6 +630,18 @@ fn read_file(_path: &std::path::Path) -> Option<Vec<u8>> {
 }
 
 impl Db {
+    fn release_unused_fallback_fonts(&mut self) {
+        let fallback = &mut self.fallback;
+        fallback.faces = Vec::new();
+        fallback.next = 0;
+        fallback.files = 0;
+        fallback.bytes = 0;
+
+        let Self { files, registered, .. } = self;
+        files.retain(|stem, bytes| registered.contains(stem) || Arc::strong_count(bytes) > 1);
+        self.loaded_bytes = files.iter().filter(|(stem, _)| !registered.contains(*stem)).map(|(_, bytes)| bytes.len()).sum();
+    }
+
     /// Bytes of the font file with this stem, loading it on first use.
     fn file(&mut self, stem: &str) -> Option<Arc<Vec<u8>>> {
         if let Some(b) = self.files.get(stem) {
@@ -752,10 +773,10 @@ impl Db {
         None
     }
 
-    /// Index in `fallback.faces` of the first face that has `c`.
-    fn search_fallback(&mut self, c: char) -> Option<usize> {
+    /// The first fallback face that has `c`.
+    fn search_fallback(&mut self, c: char) -> Option<Face> {
         if let Some(r) = self.fallback.by_char.get(&c) {
-            return *r;
+            return r.clone();
         }
         let mut found = self.search_script_fallback(c);
         let mut i = 0;
@@ -772,7 +793,8 @@ impl Db {
         if self.fallback.by_char.len() >= MAX_CACHED_CHARS {
             self.fallback.by_char.clear();
         }
-        self.fallback.by_char.insert(c, found);
+        let found = found.and_then(|i| self.fallback.faces.get(i)).cloned();
+        self.fallback.by_char.insert(c, found.clone());
         found
     }
 }
@@ -1077,9 +1099,7 @@ fn fallback_shared(c: char) -> Option<Face> {
             return Some(f);
         }
     }
-    let mut g = lock();
-    let i = g.search_fallback(c)?;
-    g.fallback.faces.get(i).cloned()
+    lock().search_fallback(c)
 }
 
 /// A glyph outline in font units (at 1000 units per em), flattened, plus its advance and the
@@ -1499,6 +1519,31 @@ pub fn layout_line(face: &Face, s: &str, height: f64, width_factor: f64, oblique
 #[cfg(test)]
 mod family_tests {
     use super::*;
+
+    #[test]
+    fn retiring_fallback_candidates_keeps_registered_and_referenced_font_bytes() {
+        let mut db = Db::default();
+        db.paths.insert("candidate".into(), Source::Static(b"fallback candidate"));
+        db.paths.insert("used".into(), Source::Static(b"font still in use"));
+        db.files.insert("registered".into(), Arc::new(b"registered font".to_vec()));
+        db.registered.insert("registered".into());
+        let candidate = db.file("candidate").unwrap();
+        let dropped = Arc::downgrade(&candidate);
+        db.fallback.faces.push(Face { bytes: candidate, index: 0 });
+        let used = db.file("used").unwrap();
+        db.fallback.by_char.insert('a', Some(Face { bytes: used.clone(), index: 0 }));
+        db.fallback.by_char.insert('b', None);
+
+        db.release_unused_fallback_fonts();
+
+        assert!(dropped.upgrade().is_none(), "an unused candidate no longer owns its font bytes");
+        assert!(Arc::ptr_eq(&db.file("used").unwrap(), &used), "an owned face keeps its identity");
+        assert!(db.file("registered").is_some());
+        assert_eq!(db.loaded_bytes, used.len());
+        assert!(Arc::ptr_eq(&db.search_fallback('a').unwrap().bytes, &used), "a resolved answer still uses the same face");
+        assert!(db.search_fallback('b').is_none());
+        assert!(db.file("candidate").is_some(), "a released font is still available for a future lookup");
+    }
 
     #[test]
     fn font_folders_are_cleaned_and_unknown_shx_names_are_not_available() {

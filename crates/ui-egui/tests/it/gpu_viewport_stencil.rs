@@ -5,10 +5,12 @@
 
 use std::sync::Arc;
 
+use cadcraft_engine::Session;
 use cadcraft_engine::doc::Handle;
 use cadcraft_engine::geom::{Bounds2, Vec2};
 use cadcraft_engine::render::{DPrim, DisplayList, Kind};
 use cadcraft_ui_egui::gpu::{self, CanvasCallback, GpuFaults, LAYER_HIGHLIGHT, LAYER_MASK, LAYER_VIEWPORT, MeshSlot, Stencil};
+use cadcraft_ui_egui::{CadApp, Services};
 use egui_wgpu::wgpu;
 use egui_wgpu::{CallbackTrait, ScreenDescriptor};
 
@@ -175,4 +177,41 @@ fn clipped_viewport_contents_draw_only_inside_their_outline() {
     assert!(px.iter().all(|d| *d));
     // wgpu reported nothing (validation errors land in the faults instead of panicking).
     assert_eq!(faults.take(), None);
+}
+
+#[test]
+fn closing_a_drawing_releases_uploaded_meshes_without_another_canvas_paint() {
+    let rs = egui_kittest::wgpu::create_render_state(egui_kittest::wgpu::default_wgpu_setup(), Default::default());
+    let ctx = egui::Context::default();
+    cadcraft_ui_egui::framework::install_headless(&ctx);
+    let mut app = CadApp::new(Session::new(), Services::default());
+    app.set_wgpu(&rs, Some(STENCIL));
+    app.run("line", serde_json::json!({"points": [[0, 0], [10, 0]]})).unwrap();
+    ctx.run_ui(
+        egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() },
+        |ui| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+    )
+    .textures_delta
+    .clear();
+
+    let a = Vec2::new(8.0, 8.0);
+    let b = Vec2::new(56.0, 8.0);
+    let c = Vec2::new(32.0, 56.0);
+    let list = tris(vec![a, b, c]);
+    let old = callback(&list, gpu::LAYER_DRAWING, 1, Stencil::Off);
+    assert!(dark(&render(&rs, std::slice::from_ref(&old)), 32, 32));
+
+    app.ui.start_tab = true;
+    app.logic(&ctx);
+    assert!(dark(&render(&rs, std::slice::from_ref(&old)), 32, 32), "the Start tab keeps the open drawing's mesh");
+
+    app.run("closeall", serde_json::json!({})).unwrap();
+    app.logic(&ctx);
+    assert!(!dark(&render(&rs, &[old]), 32, 32), "the old mesh is gone without painting a replacement");
+
+    let fresh = callback(&list, gpu::LAYER_DRAWING, 1, Stencil::Off);
+    assert!(dark(&render(&rs, &[fresh]), 32, 32), "the same mesh key can be uploaded again");
 }

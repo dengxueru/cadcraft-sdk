@@ -225,6 +225,54 @@ pub(crate) fn painted_text(app: &mut CadApp, ctx: &egui::Context, pointer: Pos2)
     text
 }
 
+#[test]
+fn the_start_tab_and_cancel_keep_geometry_until_its_drawing_closes() {
+    let ctx = egui::Context::default();
+    crate::framework::install_headless(&ctx);
+    let mut app = CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+    app.run("line", serde_json::json!({"points": [[0, 0], [10, 0]]})).unwrap();
+    let _ = painted_text(&mut app, &ctx, Pos2::ZERO);
+    let other = app.session.new_drawing(false);
+    let other_uid = app.session.docs[other].uid;
+
+    app.ui.start_tab = true;
+    let _ = painted_text(&mut app, &ctx, Pos2::ZERO);
+    assert!(app.canvas.list.as_ref().is_some_and(|list| !list.verts.is_empty()));
+
+    app.request_close(Some(0));
+    assert!(app.close_prompt().is_some());
+    app.answer_close(crate::closing::Choice::Cancel);
+    ctx.run_ui(egui::RawInput::default(), |ui| app.logic(ui.ctx())).textures_delta.clear();
+    assert!(app.canvas.list.as_ref().is_some_and(|list| !list.verts.is_empty()));
+
+    app.request_close(Some(0));
+    app.answer_close(crate::closing::Choice::Discard);
+    ctx.run_ui(egui::RawInput::default(), |ui| app.logic(ui.ctx())).textures_delta.clear();
+    assert_eq!(app.session.state().unwrap().uid, other_uid);
+    assert!(app.canvas.list.is_none(), "the closed drawing's geometry is dropped without painting the next one");
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn closing_all_discards_the_display_list_and_its_pending_rebuild() {
+    let ctx = egui::Context::default();
+    crate::framework::install_headless(&ctx);
+    let mut app = CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+    app.run("line", serde_json::json!({"points": [[0, 0], [10, 0]]})).unwrap();
+    let _ = painted_text(&mut app, &ctx, Pos2::ZERO);
+    assert!(app.canvas.list.as_ref().is_some_and(|list| !list.verts.is_empty()));
+    let st = app.session.state().unwrap();
+    let request = rebuild::Request { doc: st.doc.clone(), space: st.space.clone(), opts: Default::default(), mesh: None };
+    app.canvas.job = rebuild::spawn(request, app.canvas.key, None, &ctx);
+    assert!(app.canvas.building());
+
+    app.run("closeall", serde_json::json!({})).unwrap();
+    ctx.run_ui(egui::RawInput::default(), |ui| app.logic(ui.ctx())).textures_delta.clear();
+
+    assert!(app.canvas.list.is_none());
+    assert!(!app.canvas.building());
+}
+
 /// The Dynamic Input distance box shows the cursor's live distance in the drawing's length
 /// units (LUNITS/LUPREC), as DIST and the status bar do (#841).
 #[test]

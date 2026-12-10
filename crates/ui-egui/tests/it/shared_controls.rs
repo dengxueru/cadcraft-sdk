@@ -12,6 +12,29 @@ fn app() -> CadApp {
     app
 }
 
+#[test]
+fn layer_states_menu_moves_keyboard_focus_into_the_manager() {
+    let mut app = app();
+    app.set_native_menus(false);
+    let mut harness =
+        Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1600.0, 1000.0)).build_ui_state(
+            |ui, app: &mut CadApp| {
+                app.logic(&ui.ctx().clone());
+                app.ui(ui);
+            },
+            app,
+        );
+    harness.run_steps(5);
+    harness.get_by_label("Format").click();
+    harness.run_steps(3);
+    harness.get_by_label("Layer States Manager...").click();
+    harness.run_steps(3);
+    assert!(harness.get_by_label("New state name").is_focused());
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("New state name").is_none());
+}
+
 #[derive(Default)]
 struct ButtonState {
     selected: bool,

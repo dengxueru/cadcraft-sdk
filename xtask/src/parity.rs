@@ -77,6 +77,12 @@ pub const HEADLESS: &[(&str, &str, &str, &str)] = &[
     ("Insert > Field...", "no", "engine-gap", "fields could be inserted by a command"),
     ("Insert > Drawing Exchange Binary...", "no", "engine-gap", "the import could be a command"),
     ("Insert > ACIS File...", "no", "engine-gap", "the import could be a command"),
+    (
+        "Format > Layer States Manager...",
+        "partial",
+        "window",
+        "the dialog needs a window, and commands can list, save, restore, rename and delete states",
+    ),
     ("Format > Transparency", "no", "engine-gap", "transparency could be set by a command"),
     ("Tools > Spelling", "no", "engine-gap", "a spell check could be a command"),
     ("Tools > Update Fields", "no", "engine-gap", "updating fields could be a command"),

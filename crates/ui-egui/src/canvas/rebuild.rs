@@ -143,13 +143,13 @@ pub(super) fn spawn(mut req: Request, key: super::ListKey, window: Option<Bounds
             Ok(None) => {}
             Ok(Some(built)) => {
                 let _ = tx.send(built);
-                ctx.request_repaint();
             }
             Err(_) => {
                 drop(tx);
-                ctx.request_repaint();
             }
         }
+        // Even after cancellation, the app can now prune textures of rasters the build held.
+        ctx.request_repaint();
     });
     match spawned {
         Ok(_) => Some(Job { key, window, rx, cancel }),

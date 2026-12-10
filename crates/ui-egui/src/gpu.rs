@@ -314,6 +314,14 @@ pub fn choose_origin(bounds: &Bounds2, view_center: Vec2, view_height: f64) -> V
 /// Pending upload shared between the canvas (producer) and the paint callback (consumer).
 pub type MeshSlot = Arc<Mutex<Option<MeshData>>>;
 
+pub(crate) fn discard_pending(slots: &[&MeshSlot]) {
+    for slot in slots {
+        if let Ok(mut pending) = slot.lock() {
+            *pending = None;
+        }
+    }
+}
+
 /// Per-frame parameters for the paint callback.
 pub struct CanvasCallback {
     /// Identifies the mesh in `slot`; the GPU buffers are rebuilt when it changes.
@@ -695,6 +703,20 @@ pub fn install(rs: &egui_wgpu::RenderState, faults: &Arc<GpuFaults>, stencil: Op
     rs.renderer.write().callback_resources.insert(res);
     log::info!("gpu canvas: target {:?}, stencil {:?}", rs.target_format, target.stencil);
     target
+}
+
+/// Release the drawing's buffers while keeping the pipelines and view uniforms. wgpu keeps
+/// buffers referenced by submitted commands alive until those commands finish.
+pub(crate) fn clear_meshes(renderer: &mut egui_wgpu::Renderer) {
+    if let Some(res) = renderer.callback_resources.get_mut::<Resources>() {
+        for layer in &mut res.layers {
+            layer.key = None;
+            layer.lines = Vec::new();
+            layer.tris = Vec::new();
+            layer.quads = Vec::new();
+            layer.breaks = Vec::new();
+        }
+    }
 }
 
 impl egui_wgpu::CallbackTrait for CanvasCallback {

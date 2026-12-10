@@ -3,8 +3,8 @@
 
 use cadcraft_color::Rgb;
 use cadcraft_doc::Handle;
-use cadcraft_engine::Input;
 use cadcraft_engine::snap::{self, SnapHit};
+use cadcraft_engine::{DocState, Input};
 use cadcraft_geom::{Bounds2, Mat3, Vec2};
 use cadcraft_render::{DisplayList, Kind};
 use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
@@ -102,6 +102,8 @@ fn same_content(a: &ListKey, b: &ListKey) -> bool {
 #[derive(Default)]
 pub struct CanvasState {
     pub list: Option<DisplayList>,
+    /// Owner of the cached geometry, including while the Start page is showing.
+    cached_drawing: Option<u64>,
     /// The font set the list was drawn with ([`cadcraft_fonts::ttf::generation`] and
     /// [`cadcraft_fonts::shx::generation`]): a new font folder redraws the text.
     font_generation: u64,
@@ -119,6 +121,8 @@ pub struct CanvasState {
     pub gpu: Option<crate::gpu::GpuTarget>,
     /// The wgpu device, for background rebuilds to create their buffers (see [`rebuild`]).
     pub gpu_device: Option<egui_wgpu::wgpu::Device>,
+    /// The renderer holding the canvas meshes after their upload.
+    pub(super) gpu_renderer: Option<std::sync::Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>>,
     /// The mesh last handed to the GPU (see [`crate::gpu::CanvasCallback::key`]).
     mesh_key: Option<u64>,
     mesh_slot: crate::gpu::MeshSlot,
@@ -218,6 +222,42 @@ pub struct CanvasState {
 type CycleKey = (Option<String>, Option<String>, u64, u64, Vec2, f64);
 
 impl CanvasState {
+    /// The canvas keeps drawing geometry for a single drawing.
+    fn set_cached_drawing(&mut self, uid: Option<u64>) {
+        if self.cached_drawing == uid {
+            return;
+        }
+        if self.cached_drawing.is_some()
+            && let Some(renderer) = &self.gpu_renderer
+        {
+            crate::gpu::clear_meshes(&mut renderer.write());
+        }
+        self.cached_drawing = uid;
+        self.job = None; // Dropping the job cancels the rebuild and discards its result.
+        self.list = None;
+        self.window = None;
+        self.prim_index = PrimIndex::default();
+        self.infinite = Vec::new();
+        self.hl_infinite = Vec::new();
+        self.mesh_key = None;
+        self.drag_key = None;
+        self.hl_key = None;
+        crate::gpu::discard_pending(&[&self.mesh_slot, &self.drag_slot, &self.hl_slot]);
+        self.vp.clear_geometry();
+        self.vp_sel.clear_geometry();
+        self.vp_hover.clear_geometry();
+        self.hover_part.clear_geometry();
+        self.only = OnlyList::default();
+    }
+
+    /// Release geometry whose drawing was removed, even without a canvas paint to replace it.
+    pub(crate) fn forget_closed_drawing(&mut self, docs: &[DocState], ctx: &egui::Context) {
+        if self.cached_drawing.is_some_and(|uid| docs.iter().all(|doc| doc.uid != uid)) {
+            self.set_cached_drawing(None);
+        }
+        images::release_closed(ctx, docs.is_empty());
+    }
+
     /// The active MSPACE viewport's contents when they are drawn apart from the layout's list
     /// (see [`VpContent`]): where they are on paper at the viewport's current view, and how many
     /// times they have been built.

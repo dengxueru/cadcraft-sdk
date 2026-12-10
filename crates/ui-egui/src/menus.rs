@@ -122,6 +122,7 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.resetpalettes", "Reset Palettes", &["Window", "Reset Palettes"], None),
     ("ui.start", "Start", &["Window", "Start"], None),
     ("ui.dialog.layers", "Layer Properties Manager", &["Window", "Layers"], None),
+    ("ui.dialog.layerstates", "Layer States Manager...", &["Format", "Layer States Manager..."], None),
     ("ui.dialog.blocks", "Blocks", &["Window", "Blocks"], None),
     ("ui.dialog.qselect", "Quick Select...", &[], None),
     ("ui.dialog.parameters", "Parameters Manager", &["Window", "Parameters Manager"], None),
@@ -543,6 +544,7 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         }
         "ui.dialog.language"
         | "ui.dialog.layers"
+        | "ui.dialog.layerstates"
         | "ui.dialog.dsettings"
         | "ui.dialog.commands"
         | "ui.dialog.qselect"
@@ -725,8 +727,8 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
     }
     for (id, label, menu, sc) in UI_COMMANDS {
         if !menu.is_empty() {
-            // The UCS icon is a setting of the drawing: off the menu's reach when none is open.
-            let enabled = !id.starts_with("ui.toggle.ucsicon") || app.session.doc().is_ok();
+            // Drawing-specific controls need a drawing.
+            let enabled = !(id.starts_with("ui.toggle.ucsicon") || *id == "ui.dialog.layerstates") || app.session.doc().is_ok();
             add(menu, label, id, *sc, enabled);
         }
     }

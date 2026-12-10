@@ -1509,6 +1509,21 @@
 	overrides built-in	覆盖内置
 	{alias} is already defined; select it and use Edit.	{alias} 已定义；请选择它并使用编辑。
 	{command} is an unknown command.	{command} 是未知命令。
+	Page setup of {name}	{name} 的页面设置
+	This drawing has no layouts.	此图形没有布局。
+	PDF on the paper chosen below	按下方选择的图纸尺寸输出 PDF
+	Paper units	图纸单位
+	What one paper-space unit is on this layout	此布局中一个图纸空间单位的实际长度
+	Center the plotted model bounds on the printable area	在可打印区域中居中放置模型
+	Model-space offset placement is not supported by SVG	SVG 输出不支持设置模型空间打印偏移
+	Distance from the printable area's lower-left corner; values range from −100000 to 100000 mm	相对于可打印区域左下角的距离，取值范围为 −100000 至 100000 毫米
+	Offsets must be within ±100000 mm	偏移量必须在 ±100000 毫米以内
+	Plot scale	打印比例
+	Paper units per drawing unit, or a ratio such as 1:50	每个绘图单位对应的图纸单位数，也可输入 1:50 等比例
+	Plot objects with their transparency (PLOTTRANSPARENCYOVERRIDE can override it)	按对象的透明度打印（PLOTTRANSPARENCYOVERRIDE 可覆盖此设置）
+	Pick the window's corners in the drawing	在图形中指定打印窗口的两个角点
+	Save these settings in the layout's page setup	将这些设置保存到布局的页面设置中
+	The sheet as these settings plot it	按当前设置预览打印结果
 menu	Dimension	标注
 menu	Draw	绘图
 menu	Modify	修改

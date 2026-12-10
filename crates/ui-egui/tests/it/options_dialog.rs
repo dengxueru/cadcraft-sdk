@@ -206,6 +206,24 @@ fn every_tab_renders() {
 }
 
 #[test]
+fn old_default_idle_preview_is_disabled_once_on_upgrade() {
+    let mut a = app();
+    a.load_profile(r#"{"version":1,"sysvars":{"SELECTIONPREVIEW":3}}"#);
+    assert!(!a.session.previews_selection());
+    a.session.start("erase").unwrap();
+    assert!(a.session.previews_selection());
+
+    a.session.cancel();
+    a.run("options", json!({"SELECTIONPREVIEW": 3})).unwrap();
+    let mut b = app();
+    b.load_profile(&a.profile_json());
+    assert!(b.session.previews_selection(), "the re-enabled preview survives a restart");
+    b.load_profile(r#"{"version":1,"sysvars":{"SELECTIONPREVIEW":1}}"#);
+    b.session.start("erase").unwrap();
+    assert!(!b.session.previews_selection(), "an older non-default choice is preserved");
+}
+
+#[test]
 fn selection_highlight_settings_set_save_and_show_in_the_selection_tab() {
     let mut a = app();
     let r = a.run("options", json!({"selectionColor": "#FF8000", "SELECTIONEFFECT": 0, "SELECTIONPREVIEW": 1, "PREVIEWEFFECT": 1})).unwrap();
