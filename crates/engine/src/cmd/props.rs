@@ -13,6 +13,7 @@ use set::run_set;
 
 use cadcraft_color::Color;
 use cadcraft_doc::{EntityKind, Lineweight, Transparency};
+use cadcraft_geom::{Bounds2, Vec2};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, always, bad, bool_or, f64_req, find_command, ok, point_req, str_param, targets};
@@ -66,7 +67,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{thickness} (THICKNESS: the 3D thickness given to new lines, arcs, circles, points and polylines; may be negative) → {thickness}")
             .transparent()
             .interactive(|_| Ok(Box::new(ThicknessM))),
-        CommandSpec::new("limits", "Drawing Limits", run_limits).menu(&["Format", "Drawing Limits"]).params("{min: [x,y], max: [x,y]}"),
+        CommandSpec::new("limits", "Drawing Limits", run_limits)
+            .menu(&["Format", "Drawing Limits"])
+            .params("{min: [x,y], max: [x,y]} (interactive: pick or enter two opposite corners)")
+            .interactive(|s| Ok(Box::new(LimitsM::new(s)?))),
         CommandSpec::new("style", "Text Style...", run_style)
             .menu(&["Format", "Text Style..."])
             .alias(&["st"])
@@ -423,6 +427,58 @@ fn run_limits(s: &mut Session, p: &Value) -> Result<Value> {
     d.header.set("LIMMIN", cadcraft_doc::HVal::Point(a.to3(0.0)));
     d.header.set("LIMMAX", cadcraft_doc::HVal::Point(b.to3(0.0)));
     ok()
+}
+
+/// Keep the original limits until both corners have been entered.
+struct LimitsM {
+    defaults: Bounds2,
+    first: Option<Vec2>,
+}
+
+impl LimitsM {
+    fn new(s: &Session) -> Result<Self> {
+        let h = &s.doc()?.header;
+        let min = h.point("LIMMIN").map_or(Vec2::ZERO, |p| p.xy());
+        let max = h.point("LIMMAX").map_or(Vec2::new(12.0, 9.0), |p| p.xy());
+        Ok(Self { defaults: Bounds2::new(min, max), first: None })
+    }
+
+    fn default_point(&self) -> Vec2 {
+        if self.first.is_some() { self.defaults.max } else { self.defaults.min }
+    }
+}
+
+impl Interactive for LimitsM {
+    fn name(&self) -> &'static str {
+        "LIMITS"
+    }
+
+    fn prompt(&self, _s: &Session) -> Prompt {
+        let p = self.default_point();
+        let default = format!("{},{}", p.x, p.y);
+        match self.first {
+            Some(first) => Prompt::new("Specify opposite corner", Accept::POINT).corner(first).default(default),
+            None => Prompt::new("Specify first corner", Accept::POINT).default(default),
+        }
+    }
+
+    fn input(&mut self, s: &mut Session, input: Input) -> Result<Step> {
+        let p = match input {
+            Input::Point(p) => p,
+            Input::Enter => self.default_point(),
+            Input::Cancel => return Ok(Step::Cancel),
+            _ => return Ok(Step::Continue),
+        };
+        let Some(first) = self.first else {
+            self.first = Some(p);
+            return Ok(Step::Continue);
+        };
+        let b = Bounds2::new(first, p);
+        if b != self.defaults {
+            run_limits(s, &json!({ "min": [b.min.x, b.min.y], "max": [b.max.x, b.max.y] }))?;
+        }
+        Ok(Step::Done)
+    }
 }
 
 fn style_json(st: &cadcraft_doc::TextStyle, current: &str) -> Value {

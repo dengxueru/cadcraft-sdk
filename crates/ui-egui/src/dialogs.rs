@@ -8,6 +8,9 @@ use serde_json::json;
 use crate::CadApp;
 
 pub fn show(app: &mut CadApp, ctx: &egui::Context) {
+    if crate::format_dialogs::show(app, ctx) {
+        return;
+    }
     crate::mtext_editor::show(app, ctx);
     crate::attentry::show(app, ctx);
     crate::line_editor::show(app, ctx);

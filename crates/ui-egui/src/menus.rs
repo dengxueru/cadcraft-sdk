@@ -149,6 +149,9 @@ pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Resu
 }
 
 fn route_ui_subsystems(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    if let Some(r) = crate::format_dialogs::route(app, id, params) {
+        return Some(r);
+    }
     if let Some(result) = crate::spacemouse::route(app, id, params) {
         return Some(result);
     }
@@ -999,7 +1002,7 @@ pub fn shortcuts(app: &mut CadApp, ctx: &egui::Context) {
     }
     let pairs = crate::keys::effective_cached(ctx, &app.ui.shortcuts);
     crate::clipboard::mirror(app, ctx);
-    if app.closing.is_some() {
+    if app.closing.is_some() || crate::format_dialogs::active(app) {
         return;
     }
     crate::clipboard::pump(app, ctx);

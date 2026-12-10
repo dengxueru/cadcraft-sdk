@@ -356,7 +356,7 @@ fn enable_ime(app: &mut CadApp, ctx: &egui::Context) {
 
 /// Handle keyboard input destined for the command line (with nothing or the drawing focused).
 pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
-    if crate::framework::widget_has_keyboard(ctx) {
+    if crate::format_dialogs::active(app) || crate::framework::widget_has_keyboard(ctx) {
         app.cmd.preedit.clear();
         app.cmd.ime_on = false;
         return;

@@ -157,11 +157,15 @@ pub fn color_button_resolved(ui: &mut egui::Ui, id: egui::Id, current: Color, re
     let t = Tokens::get();
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click());
     let p = ui.painter();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), crate::i18n::t(label)));
     if resp.hovered() {
         p.rect_filled(rect, 2.0, t.control_hover.gamma_multiply(0.5));
     }
     swatch_rgb(p, Rect::from_min_size(pos2(rect.left() + 3.0, rect.center().y - 6.0), vec2(12.0, 12.0)), resolved);
     p.text(pos2(rect.left() + 20.0, rect.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(label), crate::theme::body(), t.text);
+    if resp.has_focus() {
+        p.rect_stroke(rect, 2.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+    }
     let mut out = None;
     egui::Popup::from_toggle_button_response(&resp).id(id).width(300.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         out = color_palette(ui, id, current, by);
@@ -174,13 +178,21 @@ pub fn color_button_resolved(ui: &mut egui::Ui, id: egui::Id, current: Color, re
 
 /// The palette body (index colours + true colour).
 pub fn color_palette(ui: &mut egui::Ui, id: egui::Id, current: Color, by: bool) -> Option<Color> {
+    color_palette_with_focus(ui, id, current, by, false)
+}
+
+pub(crate) fn color_palette_with_focus(ui: &mut egui::Ui, id: egui::Id, current: Color, by: bool, focus: bool) -> Option<Color> {
     let t = Tokens::get();
     let tab_id = id.with("tab");
     let mut tab = ui.data_mut(|d| d.get_temp::<u8>(tab_id)).unwrap_or(if matches!(current, Color::True(_)) { 1 } else { 0 });
     let mut out = None;
     ui.horizontal(|ui| {
         for (i, l) in ["Index Color", "True Color"].iter().enumerate() {
-            if ui.selectable_label(tab == i as u8, crate::i18n::t(l)).clicked() {
+            let response = ui.selectable_label(tab == i as u8, crate::i18n::t(l));
+            if focus && tab == i as u8 {
+                response.request_focus();
+            }
+            if response.clicked() {
                 tab = i as u8;
             }
         }
@@ -192,10 +204,15 @@ pub fn color_palette(ui: &mut egui::Ui, id: egui::Id, current: Color, by: bool) 
         let c = aci_rgb(i);
         ui.painter().rect_filled(r.shrink(0.5), 0.0, Color32::from_rgb(c.0, c.1, c.2));
         let sel = current == Color::Index(i);
+        let label = crate::tf!("Index color: {index}", index = i);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), sel, &label));
         if sel || resp.hovered() {
             ui.painter().rect_stroke(r, 0.0, Stroke::new(if sel { 2.0 } else { 1.0 }, Color32::WHITE), egui::StrokeKind::Inside);
         }
-        if resp.on_hover_text(crate::tf!("Index color: {index}", index = i)).clicked() {
+        if resp.has_focus() {
+            ui.painter().rect_stroke(r, 0.0, ui.visuals().selection.stroke, egui::StrokeKind::Outside);
+        }
+        if resp.on_hover_text(label).clicked() {
             *out = Some(Color::Index(i));
         }
     };
@@ -243,9 +260,9 @@ pub fn color_palette(ui: &mut egui::Ui, id: egui::Id, current: Color, by: bool) 
         c = [c32.r(), c32.g(), c32.b()];
         ui.horizontal(|ui| {
             for (i, l) in ["R", "G", "B"].iter().enumerate() {
-                ui.label(*l);
+                let label = ui.label(*l);
                 if let Some(v) = c.get_mut(i) {
-                    ui.add(egui::DragValue::new(v).range(0..=255));
+                    ui.add(egui::DragValue::new(v).range(0..=255)).labelled_by(label.id);
                 }
             }
         });

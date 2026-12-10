@@ -26,6 +26,7 @@ pub mod dialogs;
 pub mod docking;
 mod drawing_fonts;
 pub mod fault;
+mod format_dialogs;
 pub mod framework;
 // The Find and Replace window behind the FIND command.
 pub mod arraydlg;
@@ -377,6 +378,8 @@ pub struct CadApp {
     pub hatch_dlg: Option<hatchdlg::HatchDlgState>,
     /// The Array dialog while open or picking ([`arraydlg`]).
     pub array_dlg: Option<arraydlg::ArrayDlgState>,
+    /// The Format menu's active settings dialog and its draft values.
+    format_dialog: Option<format_dialogs::State>,
     /// The Edit Block Definition dialog ([`bedit`]).
     pub bedit: bedit::State,
     /// The Write Block dialog ([`wblock`]).
@@ -442,6 +445,7 @@ impl CadApp {
             alias_dlg: None,
             hatch_dlg: None,
             array_dlg: None,
+            format_dialog: None,
             bedit: bedit::State::default(),
             wblock: wblock::State::default(),
             pending_pick: None,
@@ -633,6 +637,9 @@ impl CadApp {
         }
         if menus::run_ui_command(self, name, &Value::Null).is_some() {
             return;
+        }
+        if format_dialogs::active(self) {
+            self.ui.dialog = None;
         }
         self.sync_bars();
         if let Err(e) = self.session.start(name) {
@@ -1040,11 +1047,10 @@ impl CadApp {
         ctx.request_repaint_of(egui::ViewportId::ROOT);
     }
 
-    /// Whether a modal dialog is up: the "Save changes?" prompt, the lossy-save warning or Drawing Recovery. The
-    /// floating panels' own OS windows take no input meanwhile (egui's `Modal` blocks only the
-    /// main window). The app's other dialogs are ordinary windows that leave the drawing usable.
+    /// Whether a modal dialog is up. The floating panels' own OS windows take no input meanwhile
+    /// (egui's `Modal` blocks only the main window).
     pub fn shows_modal(&self) -> bool {
-        self.close_prompt().is_some() || self.save_loss.is_some() || !self.recovery.items.is_empty()
+        self.close_prompt().is_some() || self.save_loss.is_some() || !self.recovery.items.is_empty() || format_dialogs::active(self)
     }
 
     /// Input hook: refresh the raw surface snapshot, put in keys forwarded from floating panels'
