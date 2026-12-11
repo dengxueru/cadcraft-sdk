@@ -22,7 +22,8 @@ fn is_set(cancel: Option<&AtomicBool>) -> bool {
 }
 
 pub(super) fn draw(b: &mut Builder, ctx: &Ctx, e: &Entity, h: &Hatch, rgb: Ink, lw: f32, tol: f64) {
-    let loops = fill_loops(h, tol);
+    let mut loops = fill_loops(h, tol);
+    let first_prim = b.list.prims.len();
     // Gradient and background colours given ByLayer follow the hatch's own layer.
     let layer = if e.common.layer == "0" { ctx.block_layer.as_deref().unwrap_or("0") } else { e.common.layer.as_str() };
     let layer_color = ctx.layer_color(layer).unwrap_or(Color::Index(7));
@@ -39,19 +40,29 @@ pub(super) fn draw(b: &mut Builder, ctx: &Ctx, e: &Entity, h: &Hatch, rgb: Ink, 
                 None => b.tris(ctx, rgb, &tris),
             }
         }
-        return;
+    } else {
+        if let Some(bg) = h.background
+            && b.opts.fill
+        {
+            b.tris(ctx, ink(bg, layer_color, ctx.block_color), &fill::triangulate_evenodd(&loops));
+        }
+        draw_pattern(b, ctx, h, rgb, lw, px, &loops);
     }
-    if let Some(bg) = h.background
-        && b.opts.fill
-    {
-        b.tris(ctx, ink(bg, layer_color, ctx.block_color), &fill::triangulate_evenodd(&loops));
+    if b.opts.on_screen && ctx.depth == 0 && ctx.top == e.handle && b.list.prims.len() > first_prim {
+        for p in loops.iter_mut().flatten() {
+            *p = ctx.xf.apply(*p);
+        }
+        b.list.hatch_outlines.insert(ctx.top, loops);
     }
+}
+
+fn draw_pattern(b: &mut Builder, ctx: &Ctx, h: &Hatch, rgb: Ink, lw: f32, px: f64, loops: &[Vec<Vec2>]) {
     // The area being looked at, in the hatch's units.
     let view = b.opts.view.and_then(|v| {
         let inv = ctx.xf.inverse()?;
         Some(Bounds2::from_points(v.corners().iter().map(|p| inv.apply(*p))))
     });
-    for seg in pattern_lines_until(ctx.d, h, &loops, px, view.as_ref(), b.opts.cancel.as_deref()) {
+    for seg in pattern_lines_until(ctx.d, h, loops, px, view.as_ref(), b.opts.cancel.as_deref()) {
         if seg.len() == 1 {
             if let Some(p) = seg.first() {
                 b.point(ctx, rgb, *p);

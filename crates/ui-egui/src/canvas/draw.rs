@@ -360,7 +360,16 @@ pub(crate) fn draw_highlight(p: &egui::Painter, xf: &Xf, list: &DisplayList, pri
     let mut shapes = Vec::new();
     let mut fill = egui::Mesh::default();
     let fill_color = color.gamma_multiply(crate::gpu::HIGHLIGHT_FILL_ALPHA);
-    for prim in prims.iter().filter_map(|&i| list.prims.get(i)) {
+    for highlight in list.highlights(prims) {
+        let prim = match highlight {
+            cadcraft_render::Highlight::Primitive(prim) => prim,
+            cadcraft_render::Highlight::HatchOutline(loops) => {
+                for outline in loops {
+                    line(outline, &mut shapes);
+                }
+                continue;
+            }
+        };
         let pts = list.points(prim);
         match prim.kind {
             Kind::Polyline => line(pts, &mut shapes),

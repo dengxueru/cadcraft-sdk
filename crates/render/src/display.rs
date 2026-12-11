@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use super::{Bounds2, Handle, Pen, Rgb, Sheet, Vec2, outline};
 
 /// Handle carried by model-space geometry drawn inside a paper-space viewport (it belongs to no
@@ -92,6 +94,8 @@ pub struct DisplayList {
     pub prims: Vec<DPrim>,
     pub verts: Vec<Vec2>,
     pub tris: Vec<Vec2>,
+    /// On-screen contours of selectable hatches, in the same coordinates as their primitives.
+    pub hatch_outlines: HashMap<Handle, Vec<Vec<Vec2>>>,
     /// The raster images drawn by [`Kind::Image`] primitives.
     pub images: Vec<DImage>,
     /// Plots ([`build_plot`]): for each primitive, the index in [`Drawing::layers`] of the layer
@@ -121,6 +125,12 @@ pub struct DisplayList {
     /// Plot style end, join and fill style per primitive (parallel to `prims`; missing entries
     /// are "use object"), turned into geometry by [`pen::apply`].
     pub pens: Vec<Pen>,
+}
+
+/// Geometry to highlight for an object on the canvas.
+pub enum Highlight<'a> {
+    Primitive(&'a DPrim),
+    HatchOutline(&'a [Vec<Vec2>]),
 }
 
 /// A glyph of plotted text: the font glyph and, in world coordinates, where it sits. It is
@@ -166,6 +176,18 @@ pub fn alpha(transparency: u8) -> u8 {
 pub const MAX_TRANSPARENCY: u8 = 90;
 
 impl DisplayList {
+    /// Replace a hatch's pattern lines and fill triangles with its boundary loops, once per hatch.
+    pub fn highlights<'a>(&'a self, indices: &'a [usize]) -> impl Iterator<Item = Highlight<'a>> {
+        let mut outlined = HashSet::new();
+        indices.iter().filter_map(move |&i| {
+            let p = self.prims.get(i)?;
+            match self.hatch_outlines.get(&p.handle) {
+                Some(loops) => outlined.insert(p.handle).then_some(Highlight::HatchOutline(loops)),
+                None => Some(Highlight::Primitive(p)),
+            }
+        })
+    }
+
     pub fn segment_count(&self) -> usize {
         self.prims.iter().filter(|p| p.kind == Kind::Polyline).map(|p| p.len.saturating_sub(1) as usize).sum()
     }
@@ -205,6 +227,7 @@ pub(crate) fn append(dst: &mut DisplayList, src: DisplayList) {
     dst.images.extend(src.images);
     dst.verts.extend(src.verts);
     dst.tris.extend(src.tris);
+    dst.hatch_outlines.extend(src.hatch_outlines);
     dst.prim_layers.extend(src.prim_layers);
     dst.texts.extend(src.texts.into_iter().map(|mut t| {
         if t.prim < PlotText::CLIPPED {

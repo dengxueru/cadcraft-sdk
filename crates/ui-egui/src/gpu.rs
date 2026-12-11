@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use cadcraft_color::Rgb;
 use cadcraft_geom::{Bounds2, Vec2};
-use cadcraft_render::{DisplayList, Kind};
+use cadcraft_render::{DisplayList, Highlight, Kind};
 use egui_wgpu::wgpu;
 use egui_wgpu::wgpu::util::DeviceExt;
 
@@ -245,18 +245,28 @@ pub fn build_mesh(list: &DisplayList, origin: Vec2, bg: Rgb, lwdisplay: bool) ->
 /// would hide the drawing; infinite lines are left to the CPU (they are clipped per frame).
 pub fn build_highlight_mesh(list: &DisplayList, prims: &[usize], origin: Vec2, color: [u8; 4], width: f32, dashed: bool) -> MeshData {
     let mut m = MeshData::default();
-    for prim in prims.iter().filter_map(|&i| list.prims.get(i)) {
+    let line = |m: &mut MeshData, pts: &[Vec2]| {
+        let mut run = 0.0;
+        for s in pts.windows(2) {
+            if let [a, b] = s {
+                push_instance(&mut m.quads, rel(*a, origin), rel(*b, origin), color, width, run as f32);
+                run += a.dist(*b);
+            }
+        }
+    };
+    for highlight in list.highlights(prims) {
+        let prim = match highlight {
+            Highlight::Primitive(prim) => prim,
+            Highlight::HatchOutline(loops) => {
+                for outline in loops {
+                    line(&mut m, outline);
+                }
+                continue;
+            }
+        };
         let pts = list.points(prim);
         match prim.kind {
-            Kind::Polyline => {
-                let mut run = 0.0;
-                for s in pts.windows(2) {
-                    if let [a, b] = s {
-                        push_instance(&mut m.quads, rel(*a, origin), rel(*b, origin), color, width, run as f32);
-                        run += a.dist(*b);
-                    }
-                }
-            }
+            Kind::Polyline => line(&mut m, pts),
             Kind::Point => {
                 if let Some(q) = pts.first() {
                     let p = rel(*q, origin);
@@ -272,14 +282,8 @@ pub fn build_highlight_mesh(list: &DisplayList, prims: &[usize], origin: Vec2, c
                 }
             }
             Kind::Tris | Kind::Mask => {
-                for line in list.fill_outlines(prim) {
-                    let mut run = 0.0;
-                    for s in line.windows(2) {
-                        if let [a, b] = s {
-                            push_instance(&mut m.quads, rel(*a, origin), rel(*b, origin), color, width, run as f32);
-                            run += a.dist(*b);
-                        }
-                    }
+                for outline in list.fill_outlines(prim) {
+                    line(&mut m, &outline);
                 }
             }
             Kind::Infinite { .. } => {}
@@ -903,6 +907,30 @@ mod tests {
         }
         let m = build_highlight_mesh(&l, &[1], Vec2::ZERO, [1, 2, 3, 255], 1.5, false);
         assert_eq!((m.tri_vertices(), m.quad_instances()), (0, 3));
+    }
+
+    #[test]
+    fn hatch_highlight_draws_boundaries_without_covering_the_fill() {
+        use serde_json::json;
+
+        let mut s = cadcraft_engine::Session::new();
+        s.execute("rectang", &json!({ "p1": [0, 0], "p2": [10, 10] })).unwrap();
+        s.execute("rectang", &json!({ "p1": [3, 3], "p2": [7, 7] })).unwrap();
+        let h = s.execute("gradient", &json!({ "points": [[1, 1]], "color1": "green" })).unwrap();
+        let handle = cadcraft_doc::Handle::parse_hex(h["handle"].as_str().unwrap()).unwrap();
+        let list = cadcraft_render::build(
+            s.doc().unwrap(),
+            &cadcraft_doc::Space::Model,
+            &cadcraft_render::Options { on_screen: true, ..Default::default() },
+        );
+        let prims: Vec<_> = list.prims.iter().enumerate().filter(|(_, p)| p.handle == handle).map(|(i, _)| i).collect();
+        assert!(prims.len() > 1, "the gradient has multiple colour bands");
+
+        for dashed in [false, true] {
+            let mesh = build_highlight_mesh(&list, &prims, Vec2::ZERO, [1, 2, 3, 255], 1.5, dashed);
+            assert!(mesh.tris.is_empty(), "highlight triangles would tint the fill");
+            assert_eq!(mesh.quad_instances(), 8, "one outline around each of the two rectangular loops");
+        }
     }
 
     #[test]
