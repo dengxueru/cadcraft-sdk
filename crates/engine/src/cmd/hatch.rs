@@ -28,7 +28,7 @@ pub use pick::{HatchPicks, PickMode};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("hatch", "Hatch...", run_hatch).menu(&["Draw", "Hatch..."]).alias(&["h", "bh", "-hatch"]).params("{points?: [[x,y]] (internal points) and/or handles?: [hex] (closed objects), pattern?: \"ANSI31\" (built in, or defined by patternFile | patternText), patternFile?: path to a .pat file | patternText?: its contents (loads the patterns it defines), scale?, angle? (degrees), associative? (HPASSOC), separate? (HPSEPARATE: a hatch per point/object), origin?: [x,y] (HPORIGIN) | originMode?: \"current\"|\"bottomLeft\"|\"bottomRight\"|\"topLeft\"|\"topRight\"|\"center\" (HPORIGINMODE), style?: \"normal\"|\"outer\"|\"ignore\" (HPISLANDDETECTION)} — gaps up to HPGAPTOL close").interactive(|s| Ok(Box::new(HatchM::new(s, false)))),
-        CommandSpec::new("gradient", "Gradient...", run_gradient).menu(&["Draw", "Gradient..."]).alias(&["gd"]).params("{points? and/or handles?, name?: \"LINEAR\"|\"CYLINDER\"|\"CURVED\"|\"SPHERICAL\"|\"HEMISPHERICAL\" or INV… (colours swapped), color1?, color2?, angle? (degrees), centered? (default true)}").interactive(|s| Ok(Box::new(HatchM::new(s, true)))),
+        CommandSpec::new("gradient", "Gradient...", run_gradient).menu(&["Draw", "Gradient..."]).alias(&["gd"]).params("{points? and/or handles?, name?: \"LINEAR\"|\"CYLINDER\"|\"CURVED\"|\"SPHERICAL\"|\"HEMISPHERICAL\" or INV… (colours swapped), color1?, color2?, angle? (degrees), centered? (default true)} Updates the topmost visible gradient when all its boundary loops match.").interactive(|s| Ok(Box::new(HatchM::new(s, true)))),
         CommandSpec::new("boundary", "Boundary...", run_boundary).menu(&["Draw", "Boundary..."]).alias(&["bo", "bpoly"]).params("{points: [[x,y]]}").interactive(|_| Ok(Box::new(BoundaryM { region: false }))),
         CommandSpec::new("region", "Region", run_region)
             .menu(&["Draw", "Region"])
@@ -447,7 +447,30 @@ fn dedup_loops(loops: &mut Vec<HatchLoop>) {
     *loops = unique;
 }
 
-/// Add the hatches for groups of loops: one per group when separate, otherwise one for all.
+/// Find the topmost visible gradient on the complete boundary of a new fill.
+fn matching_gradient(s: &Session, loops: &[HatchLoop]) -> Result<Option<Handle>> {
+    let state = s.state()?;
+    let doc = &state.doc;
+    let Some(store) = doc.space(&s.space()) else { return Ok(None) };
+    let found = store.iter_rev().find(|e| {
+        let EntityKind::Hatch(hatch) = &e.kind else { return false };
+        hatch.gradient.is_some()
+            && hatch.elevation == 0.0
+            && e.common.extrusion == cadcraft_geom::Vec3::Z
+            && hatch.loops.len() == loops.len()
+            && doc.is_visible(e)
+            && !state.viewport_frozen().iter().any(|layer| layer.eq_ignore_ascii_case(&e.common.layer))
+            && loops.iter().all(|a| hatch.loops.iter().any(|b| a.outer == b.outer && same_loop(a, b)))
+    });
+    if let Some(e) = found
+        && super::curves::is_locked(s, e.handle)
+    {
+        return Err(bad("gradient", "the matching gradient is locked"));
+    }
+    Ok(found.map(|e| e.handle))
+}
+
+/// Apply the fill for each group of loops when separate, otherwise for the combined boundary.
 fn add_hatches(s: &mut Session, st: &HatchSettings, groups: Vec<Vec<HatchLoop>>) -> Result<Vec<Handle>> {
     let groups: Vec<Vec<HatchLoop>> = if st.separate {
         let mut unique_groups: Vec<Vec<HatchLoop>> = Vec::new();
@@ -466,8 +489,25 @@ fn add_hatches(s: &mut Session, st: &HatchSettings, groups: Vec<Vec<HatchLoop>>)
         dedup_loops(&mut all);
         vec![all]
     };
+    let plans = groups
+        .into_iter()
+        .filter(|g| !g.is_empty())
+        .map(|loops| {
+            let existing = if st.gradient.is_some() { matching_gradient(s, &loops)? } else { None };
+            Ok((loops, existing))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut out = Vec::new();
-    for loops in groups.into_iter().filter(|g| !g.is_empty()) {
+    for (loops, existing) in plans {
+        if let Some(h) = existing {
+            s.doc_mut()?.modify_entity(h, |e| {
+                if let EntityKind::Hatch(hatch) = &mut e.kind {
+                    hatch.gradient.clone_from(&st.gradient);
+                }
+            })?;
+            out.push(h);
+            continue;
+        }
         let h = s.add_entity(st.hatch(loops))?;
         // Hatches go under other objects (HPDRAWORDER = behind boundary).
         let space = s.space();
@@ -852,6 +892,22 @@ mod tests {
     fn only_hatch(s: &Session) -> (String, Hatch) {
         let d = s.doc().unwrap();
         d.model.iter().find_map(|e| if let EntityKind::Hatch(h) = &e.kind { Some((e.handle.hex(), h.clone())) } else { None }).unwrap()
+    }
+
+    #[test]
+    fn gradient_reuses_the_hatch_on_the_same_boundary() {
+        let mut s = Session::new();
+        let boundary = s.execute("rectang", &json!({ "p1": [0, 0], "p2": [10, 10] })).unwrap()["handle"].clone();
+        let first = s.execute("gradient", &json!({ "points": [[2, 2]], "color1": "green" })).unwrap();
+        let before = only_hatch(&s).1;
+        let second = s.execute("gradient", &json!({ "handles": [boundary], "color1": "red", "associative": false })).unwrap();
+
+        assert_eq!(second["handle"], first["handle"]);
+        assert_eq!(s.doc().unwrap().model.iter().filter(|e| matches!(e.kind, EntityKind::Hatch(_))).count(), 1);
+        let after = only_hatch(&s).1;
+        assert_eq!(after.gradient.unwrap().color1, Color::Index(1));
+        assert_eq!(after.associative, before.associative);
+        assert_eq!(after.loops[0].sources, before.loops[0].sources);
     }
 
     #[test]
