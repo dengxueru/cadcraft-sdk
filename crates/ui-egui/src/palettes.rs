@@ -1066,29 +1066,42 @@ pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
         });
     });
     prop_row(ui, "Transparency", |ui| {
-        ui.menu_button(crate::i18n::t(&tr), |ui| {
+        use egui::containers::menu::{MenuButton, MenuConfig};
+        // The percentage box needs the click to enter text editing. Only the two presets close on selection.
+        let config = MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        MenuButton::new(crate::i18n::t(&tr)).config(config).ui(ui, |ui| {
             for v in ["ByLayer", "ByBlock"] {
                 if ui.button(crate::i18n::t(v)).clicked() {
                     set = Some(json!({ "handles": ids, "transparency": v }));
                     ui.close();
+                    return;
                 }
             }
             ui.separator();
-            // A fixed percentage, committed when the drag or edit ends.
+            // Keep a drag local until release so it makes one undo step. The slider buffers typed text itself.
             let tid = egui::Id::unique(("prop_tr", ids));
             let cur = tr.parse::<u8>().ok();
-            let mut pct = ui.data_mut(|d| d.get_temp::<u8>(tid)).or(cur).unwrap_or(0);
+            let mut pct = ui.data_mut(|d| d.remove_temp::<u8>(tid)).or(cur).unwrap_or(0);
             ui.horizontal(|ui| {
-                ui.label(crate::tl!("Percent"));
-                let r = ui.add(egui::DragValue::new(&mut pct).range(0..=90).speed(0.5));
-                if r.dragged() || r.has_focus() {
-                    ui.data_mut(|d| d.insert_temp(tid, pct));
-                }
-                if r.drag_stopped() || r.lost_focus() {
-                    if cur != Some(pct) {
-                        set = Some(json!({ "handles": ids, "transparency": pct }));
+                let label = ui.label(crate::tl!("Percent"));
+                // An inherited value displays as zero. Distinguish confirming that zero from an invalid edit.
+                let invalid = std::cell::Cell::new(None);
+                let slider = egui::Slider::new(&mut pct, 0..=90).update_while_editing(false).custom_parser(|text| {
+                    let text = text.trim();
+                    let value = text.strip_suffix('%').unwrap_or(text).trim().parse::<f64>().ok().filter(|v| v.is_finite());
+                    if value.is_none() {
+                        invalid.set(Some(text.to_owned()));
                     }
-                    ui.data_mut(|d| d.remove::<u8>(tid));
+                    value
+                });
+                let r = ui.add(slider).labelled_by(label.id);
+                let confirmed = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if let Some(text) = invalid.take() {
+                    bad = Some(text);
+                } else if r.dragged() {
+                    ui.data_mut(|d| d.insert_temp(tid, pct));
+                } else if (r.drag_stopped() || r.changed() || confirmed) && cur != Some(pct) {
+                    set = Some(json!({ "handles": ids, "transparency": pct }));
                 }
             });
         });
@@ -1717,6 +1730,72 @@ mod tests {
                 app.run("circle", p).unwrap()["handle"].as_str().unwrap().to_string()
             })
             .collect()
+    }
+
+    fn transparency_menu() -> egui_kittest::Harness<'static, CadApp> {
+        let mut app = CadApp::new(Session::default(), Services::default());
+        let handles = circles(&mut app, &[2, 5], json!({}));
+        app.run("select", json!({ "handles": handles })).unwrap();
+        let mut h = palette(app);
+        // Several rows show ByLayer. Only open the one beside the Transparency label.
+        let row = h.get_by_role_and_label(egui::accesskit::Role::Label, "Transparency").rect();
+        h.query_all_by_label("ByLayer").find(|node| row.y_range().contains(node.rect().center().y)).unwrap().click();
+        h.run_steps(3);
+        h
+    }
+
+    fn type_transparency(h: &mut egui_kittest::Harness<'static, CadApp>, text: &str, key: egui::Key) {
+        use egui::accesskit::Role;
+        h.get_by_role(Role::SpinButton).click();
+        h.run_steps(3);
+        let field = h.get_by_role_and_label(Role::SpinButton, "Percent");
+        assert!(field.is_focused(), "clicking the percentage must leave the editor open and focused");
+        field.type_text(text);
+        h.run_steps(2);
+        h.key_press(key);
+        h.run_steps(3);
+    }
+
+    #[test]
+    fn typing_a_transparency_percentage_changes_the_selection() {
+        use cadcraft_doc::Transparency;
+        for (text, key, expected) in [
+            ("50", egui::Key::Enter, Transparency::Percent(50)),
+            ("45%", egui::Key::Enter, Transparency::Percent(45)),
+            ("25", egui::Key::Tab, Transparency::Percent(25)),
+            ("0", egui::Key::Enter, Transparency::Percent(0)),
+            ("50", egui::Key::Escape, Transparency::ByLayer),
+            ("abc", egui::Key::Enter, Transparency::ByLayer),
+        ] {
+            let mut h = transparency_menu();
+            let selected = h.state().session.selection();
+            type_transparency(&mut h, text, key);
+            let doc = h.state().session.doc().unwrap();
+            for handle in selected {
+                assert_eq!(doc.entity(handle).unwrap().common.transparency, expected, "{text} then {key:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn dragging_transparency_commits_one_edit_on_release() {
+        use cadcraft_doc::Transparency;
+        let mut h = transparency_menu();
+        let id = h.state().session.selection()[0];
+        let value = |app: &CadApp| app.session.doc().unwrap().entity(id).unwrap().common.transparency;
+        let rail = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Percent").rect();
+        let end = rail.center() + vec2(rail.width() * 0.3, 0.0);
+        h.hover_at(rail.center());
+        h.drag_at(rail.center());
+        h.run_steps(2);
+        h.hover_at(end);
+        h.run_steps(2);
+        assert_eq!(value(h.state()), Transparency::ByLayer);
+        h.drop_at(end);
+        h.run_steps(3);
+        assert!(matches!(value(h.state()), Transparency::Percent(p) if p > 0));
+        h.state_mut().run("undo", json!({})).unwrap();
+        assert_eq!(value(h.state()), Transparency::ByLayer);
     }
 
     /// A value typed into the palette goes to every selected object, not just the first.
